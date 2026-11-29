@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 19.1 | Secondary League Mode & 1st-Half Goals",
+    page_title="Pro Bet Analyzer 19.2 | Calibrated Bayesian xG & 26 Leagues",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -343,8 +343,8 @@ button[data-baseweb="tab"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 19.1 <span style="color:#ff8c00;">| 26 LEAGUES, 1T GOALS & SECONDARY FILTER</span></h1>
-<p>Modo Liga Secundaria (Oculta Tiros sin Cuota en Betano) • Gol 1er Tiempo (0.5 1T) • Roster Injuries & Bitácora Persistente</p>
+<h1>🏆 PRO BET ANALYZER 19.2 <span style="color:#ff8c00;">| CALIBRATED BAYESIAN xG & 26 LEAGUES</span></h1>
+<p>Anclaje Bayesiano Permanente al Mercado • Gol 1er Tiempo (0.5 1T) • Modo Liga Secundaria & Bitácora Persistente</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -360,12 +360,12 @@ def calcular_probabilidades_limpias_devig(cuotas_grupo):
     return probs_limpias, round(vig_pct, 2)
 
 def estimar_xg_implicito_mercado(p1_limpia, p2_limpia, media_tot_liga=2.70):
-    p1_c = float(np.clip(p1_limpia, 0.02, 0.96))
-    p2_c = float(np.clip(p2_limpia, 0.02, 0.96))
-    diff_fuerza = np.log(p1_c / p2_c) * 0.48
+    p1_c = float(np.clip(p1_limpia, 0.04, 0.92))
+    p2_c = float(np.clip(p2_limpia, 0.04, 0.92))
+    diff_fuerza = np.log(p1_c / p2_c) * 0.45
     share_l = 1.0 / (1.0 + np.exp(-diff_fuerza))
-    xg_mkt_l = float(np.clip(media_tot_liga * share_l, 0.25, 3.80))
-    xg_mkt_v = float(np.clip(media_tot_liga * (1.0 - share_l), 0.25, 3.80))
+    xg_mkt_l = float(np.clip(media_tot_liga * share_l, 0.35, 3.10))
+    xg_mkt_v = float(np.clip(media_tot_liga * (1.0 - share_l), 0.35, 3.10))
     return xg_mkt_l, xg_mkt_v
 
 def calcular_pesos_recencia_exponencial(df_partidos, col_fecha="Date", tasa_decay=0.025):
@@ -1996,7 +1996,7 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({st.session_state.get
         st.download_button("📥 Descargar Respaldo Bitácora en CSV / Excel", data=csv_export, file_name="bitacora_pro_bet_analyzer.csv", mime="text/csv")
 
 # ==============================================================================
-# 1. MÓDULO FÚTBOL (26 COMPETICIONES + GOL 1ER TIEMPO + MODO LIGA SECUNDARIA)
+# 1. MÓDULO FÚTBOL (26 COMPETICIONES + ANCLAJE BAYESIANO PERMANENTE + GOL 1T)
 # ==============================================================================
 if deporte_activo.startswith("⚽"):
     st.sidebar.markdown("### 🏆 1. Competición y Equipos")
@@ -2031,7 +2031,6 @@ if deporte_activo.startswith("⚽"):
     }
     liga_sel = st.sidebar.selectbox("Selecciona la Liga / Torneo (26):", list(LIGAS_FUT.keys()))
 
-    # Detección automática de ligas donde Betano habitualmente no abre líneas de remates
     es_liga_sin_tiros_betano = any(tag in liga_sel for tag in ["2ª", "3ª", "4ª", "Nations League", "MLS", "Brasileirão", "Argentina", "Liga MX"])
     modo_liga_secundaria = st.sidebar.checkbox(
         "🎯 Modo Liga Secundaria (Ocultar Tiros sin Cuota)",
@@ -2084,7 +2083,7 @@ if deporte_activo.startswith("⚽"):
     info_pos_v = mapa_puestos_liga.get(eq_v, {"pos": 10, "pts": 0, "pj": 0, "dg": 0, "ppp": 1.2})
 
     col_opt1, col_opt2 = st.sidebar.columns(2)
-    usar_amortiguador = col_opt1.checkbox("🛡️ Bayes + Market Prior (< 5 PJ)", value=True)
+    usar_amortiguador = col_opt1.checkbox("🛡️ Bayes + Market Prior (65/35)", value=True)
     usar_sos = col_opt2.checkbox("⚖️ Fuerza Rival (SoS)", value=True)
     col_opt3, col_opt4 = st.sidebar.columns(2)
     usar_dc = col_opt3.checkbox("📐 Dixon-Coles", value=True)
@@ -2250,8 +2249,8 @@ if deporte_activo.startswith("⚽"):
             riv = r['AwayTeam']
             def_riv = max(defensa_liga.get(riv, media_gf_liga_home), 0.5)
             ata_riv = max(ataque_liga.get(riv, media_gc_liga_home), 0.5)
-            mult_def_l = float(np.clip(media_gf_liga_home / def_riv, 0.78, 1.28))
-            mult_ata_l = float(np.clip(media_gc_liga_home / ata_riv, 0.78, 1.28))
+            mult_def_l = float(np.clip(media_gf_liga_home / def_riv, 0.80, 1.25))
+            mult_ata_l = float(np.clip(media_gc_liga_home / ata_riv, 0.80, 1.25))
             gf_l_adj.append(float(r['xG_F_ef']) * mult_def_l)
             gc_l_adj.append(float(r['xG_C_ef']) * mult_ata_l)
 
@@ -2260,8 +2259,8 @@ if deporte_activo.startswith("⚽"):
             riv = r['HomeTeam']
             def_riv = max(defensa_liga.get(riv, media_gf_liga_away), 0.5)
             ata_riv = max(ataque_liga.get(riv, media_gc_liga_away), 0.5)
-            mult_def_v = float(np.clip(media_gf_liga_away / def_riv, 0.78, 1.28))
-            mult_ata_v = float(np.clip(media_gc_liga_away / ata_riv, 0.78, 1.28))
+            mult_def_v = float(np.clip(media_gf_liga_away / def_riv, 0.80, 1.25))
+            mult_ata_v = float(np.clip(media_gc_liga_away / ata_riv, 0.80, 1.25))
             gf_v_adj.append(float(r['xG_F_ef']) * mult_def_v)
             gc_v_adj.append(float(r['xG_C_ef']) * mult_ata_v)
 
@@ -2275,33 +2274,32 @@ if deporte_activo.startswith("⚽"):
         gf_v_puro = float(np.average(p_v['xG_F_ef'], weights=w_rec_v)) if not p_v.empty else xg_mkt_v
         gc_v_puro = float(np.average(p_v['xG_C_ef'], weights=w_rec_v)) if not p_v.empty else xg_mkt_l
 
+    # Regresión bayesiana permanente (tope 65% estadística / mínimo 35% mercado limpio Betano)
     pj_l, pj_v = len(p_l), len(p_v)
-    peso_l = min(pj_l / 5.0, 1.0) if usar_amortiguador else 1.0
-    peso_v = min(pj_v / 5.0, 1.0) if usar_amortiguador else 1.0
+    peso_l = min((pj_l / 6.0) * 0.65, 0.65) if usar_amortiguador else 1.0
+    peso_v = min((pj_v / 6.0) * 0.65, 0.65) if usar_amortiguador else 1.0
 
-    gf_l = (peso_l * gf_l_puro) + ((1.0 - peso_l) * xg_mkt_l)
+    gf_l = ((peso_l * gf_l_puro) + ((1.0 - peso_l) * xg_mkt_l)) * mult_bajas_l
     gc_l = (peso_l * gc_l_puro) + ((1.0 - peso_l) * xg_mkt_v)
-    gf_v = (peso_v * gf_v_puro) + ((1.0 - peso_v) * xg_mkt_v)
+    gf_v = ((peso_v * gf_v_puro) + ((1.0 - peso_v) * xg_mkt_v)) * mult_bajas_v
     gc_v = (peso_v * gc_v_puro) + ((1.0 - peso_v) * xg_mkt_l)
-
-    gf_l = gf_l * mult_bajas_l
-    gf_v = gf_v * mult_bajas_v
 
     ppp_l = float(info_pos_l.get("ppp", 1.35))
     ppp_v = float(info_pos_v.get("ppp", 1.35))
     dg_pj_l = float(info_pos_l.get("dg", 0)) / max(int(info_pos_l.get("pj", 1)), 1)
     dg_pj_v = float(info_pos_v.get("dg", 0)) / max(int(info_pos_v.get("pj", 1)), 1)
 
-    fuerza_tabla_l = (ppp_l / 1.38) + (dg_pj_l * 0.08)
-    fuerza_tabla_v = (ppp_v / 1.38) + (dg_pj_v * 0.08)
-    ratio_jerarquia = float(np.clip(fuerza_tabla_l / max(fuerza_tabla_v, 0.35), 0.65, 1.50))
+    fuerza_tabla_l = (ppp_l / 1.40) + (dg_pj_l * 0.04)
+    fuerza_tabla_v = (ppp_v / 1.40) + (dg_pj_v * 0.04)
+    ratio_jerarquia = float(np.clip(fuerza_tabla_l / max(fuerza_tabla_v, 0.45), 0.85, 1.18))
 
-    lam_loc_stats = max(((gf_l * gc_v) / media_liga) * np.sqrt(ratio_jerarquia), 0.15)
-    lam_vis_stats = max(((gf_v * gc_l) / media_liga) / np.sqrt(ratio_jerarquia), 0.12)
+    # Media ponderada ataque-defensa suavizada (evita multiplicaciones explosivas en cascada)
+    lam_loc_raw = (0.55 * gf_l + 0.45 * gc_v) * np.sqrt(ratio_jerarquia)
+    lam_vis_raw = (0.55 * gf_v + 0.45 * gc_l) / np.sqrt(ratio_jerarquia)
 
-    peso_m_comb = min((pj_l + pj_v) / 8.0, 1.0) if usar_amortiguador else 1.0
-    lam_loc = (peso_m_comb * lam_loc_stats) + ((1.0 - peso_m_comb) * xg_mkt_l)
-    lam_vis = (peso_m_comb * lam_vis_stats) + ((1.0 - peso_m_comb) * xg_mkt_v)
+    peso_m_comb = min(((pj_l + pj_v) / 10.0) * 0.65, 0.65) if usar_amortiguador else 1.0
+    lam_loc = float(np.clip((peso_m_comb * lam_loc_raw) + ((1.0 - peso_m_comb) * xg_mkt_l), 0.35, 3.25))
+    lam_vis = float(np.clip((peso_m_comb * lam_vis_raw) + ((1.0 - peso_m_comb) * xg_mkt_v), 0.30, 3.10))
 
     ratio_ht_base = 0.445
     if tiene_ht_csv:
@@ -2348,8 +2346,8 @@ if deporte_activo.startswith("⚽"):
     media_hc_liga = float(df_csv['HC'].dropna().mean()) if ('HC' in df_csv.columns and not df_csv['HC'].dropna().empty) else 5.2
     media_ac_liga = float(df_csv['AC'].dropna().mean()) if ('AC' in df_csv.columns and not df_csv['AC'].dropna().empty) else 4.4
 
-    ratio_mkt_l = float(np.clip(xg_mkt_l / max(media_gf_liga_home, 0.5), 0.55, 1.45))
-    ratio_mkt_v = float(np.clip(xg_mkt_v / max(media_gf_liga_away, 0.5), 0.55, 1.45))
+    ratio_mkt_l = float(np.clip(xg_mkt_l / max(media_gf_liga_home, 0.5), 0.65, 1.35))
+    ratio_mkt_v = float(np.clip(xg_mkt_v / max(media_gf_liga_away, 0.5), 0.65, 1.35))
 
     sh_l_puro = float(np.average(p_l['HS'].fillna(media_hs_liga), weights=w_rec_l)) if tiene_tiros_csv else round(9.5 + gf_l * 2.4, 1)
     sh_v_puro = float(np.average(p_v['AS'].fillna(media_as_liga), weights=w_rec_v)) if tiene_tiros_csv else round(8.5 + gf_v * 2.3, 1)
@@ -2397,7 +2395,7 @@ if deporte_activo.startswith("⚽"):
     renderizar_hero_card_deporte(
         eq_l, eq_v, logo_eq_l, fb_eq_l, logo_eq_v, fb_eq_v,
         liga_sel, f"{lam_loc:.2f}  —  {lam_vis:.2f}",
-        f"xG 1T: {lam_1t_total:.2f} ({prob_over05_1t*100:.1f}% Gol 1T) • Market Prior: {'ON' if usar_amortiguador else 'OFF'} • Dixon-Coles: {'ON' if usar_dc else 'OFF'}",
+        f"xG 1T: {lam_1t_total:.2f} ({prob_over05_1t*100:.1f}% Gol 1T) • Bayes 65/35: {'ON' if usar_amortiguador else 'OFF'} • Dixon-Coles: {'ON' if usar_dc else 'OFF'}",
         prob_1, prob_x, prob_2, pct_baja_l, pct_baja_v,
         badge_extra=badge_hero,
         sub_loc=f"🏠 LOCAL • Puesto #{info_pos_l['pos']} ({info_pos_l['pts']} pts)",
