@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 19.3 | One-Click Auto-Bet Logger & Bayesian xG",
+    page_title="Pro Bet Analyzer 19.4 | Instant Auto-Bitácora & Bayesian xG",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -343,8 +343,8 @@ button[data-baseweb="tab"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 19.3 <span style="color:#ff8c00;">| ONE-CLICK BITÁCORA & BAYESIAN xG</span></h1>
-<p>Check Directo en Mercados + Validación Automática a Bitácora • Anclaje Bayesiano 65/35 • 26 Ligas & Gol 1T</p>
+<h1>🏆 PRO BET ANALYZER 19.4 <span style="color:#ff8c00;">| INSTANT BITÁCORA & BAYESIAN xG</span></h1>
+<p>Check Directo + Recarga Instantánea en Bitácora • Anclaje Bayesiano 65/35 • 26 Ligas & Gol 1T</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -988,7 +988,7 @@ def renderizar_tabla_con_check_bitacora(df_mercados, col_nombre, editor_key):
     return seleccionados
 
 def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, partido_nombre, banca_actual, key_suffix):
-    """Panel de validación y confirmación en 1 clic para enviar selecciones marcadas a la bitácora."""
+    """Panel de validación y confirmación en 1 clic con recarga inmediata de la bitácora."""
     if not selecciones_lista:
         st.caption("☑️ *Marca la casilla **`➕ Bitácora`** al final de cualquier fila recomendada para validar y enviarla directo a tu historial.*")
         return
@@ -1001,7 +1001,7 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
         st.error(f"⚠️ Has marcado **{n_sel} mercados**, pero la bitácora admite hasta **3 selecciones** por ticket. Desmarca {n_sel - 3} para habilitar el guardado.")
         return
 
-    tipo_tk = "Simple (1 Partido)" if n_sel == 1 else (f"Combinada (2 Partidos)" if n_sel == 2 else "Combinada (3 Partidos)")
+    tipo_tk = "Simple (1 Partido)" if n_sel == 1 else ("Combinada (2 Partidos)" if n_sel == 2 else "Combinada (3 Partidos)")
     cuota_comb = 1.0
     for s in selecciones_lista:
         cuota_comb *= max(float(s["cuota"]), 1.01)
@@ -1031,8 +1031,12 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
     vc4.metric("🎟️ Cuota Total Ticket", f"{cuota_comb:.2f}", f"Retorno pot.: ${stake_confirm * cuota_comb:.2f}")
 
     if st.button(f"✅ Confirmar y Añadir a la Bitácora ({tipo_tk})", type="primary", key=f"btn_confirm_bit_{key_suffix}"):
-        df_b_act = st.session_state["bitacora_apuestas"]
-        nuevo_id = int(df_b_act["ID"].max()) + 1 if (not df_b_act.empty and "ID" in df_b_act.columns) else 1
+        df_b_act = st.session_state["bitacora_apuestas"].copy()
+        if not df_b_act.empty and "ID" in df_b_act.columns:
+            ids_num = pd.to_numeric(df_b_act["ID"], errors="coerce").dropna()
+            nuevo_id = int(ids_num.max()) + 1 if not ids_num.empty else 1
+        else:
+            nuevo_id = 1
 
         p1 = partido_nombre
         m1 = selecciones_lista[0]["mercado"]
@@ -1082,7 +1086,8 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
         df_upd = pd.concat([df_b_act, nueva_fila], ignore_index=True)
         st.session_state["bitacora_apuestas"] = df_upd
         guardar_bitacora_persistente(df_upd)
-        st.success(f"🎉 ¡Ticket #{nuevo_id} registrado automáticamente en tu Bitácora! ({partido_nombre} | {m1}{' + ' + m2 if n_sel>=2 else ''}{' + ' + m3 if n_sel==3 else ''} | Cuota {cuota_comb:.2f} | Stake ${stake_confirm:.2f})")
+        st.session_state["toast_bitacora"] = f"🎉 ¡Ticket #{nuevo_id} registrado en Bitácora! ({partido_nombre} | {m1}{' + ' + m2 if n_sel>=2 else ''}{' + ' + m3 if n_sel==3 else ''} | Cuota {cuota_comb:.2f} | Stake ${stake_confirm:.2f})"
+        st.rerun()
 
 # ==============================================================================
 # MOTOR DE INTELIGENCIA MULTI-CANAL DE BAJAS, PLANTILLAS (ROSTER) Y NOTICIAS
@@ -1892,7 +1897,13 @@ def renderizar_selector_pata_bitacora(num_pata, catalogo_entidades, es_obligator
     partido_str = f"{ent_a} vs {ent_b}"
     return dep_sel, partido_str, merc_sel, cuota_v, cierre_v
 
-with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({st.session_state.get('modo_persistencia', '💾 Persistente')})", expanded=False):
+if "toast_bitacora" in st.session_state and st.session_state["toast_bitacora"]:
+    st.success(st.session_state.pop("toast_bitacora"))
+
+df_bit_actual = st.session_state["bitacora_apuestas"]
+total_tickets_bit = len(df_bit_actual)
+
+with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({total_tickets_bit} tickets | {st.session_state.get('modo_persistencia', '💾 Persistente')})", expanded=(total_tickets_bit > 0)):
     catalogo_global = obtener_catalogo_maestro_entidades()
     df_bit = st.session_state["bitacora_apuestas"]
 
@@ -1907,7 +1918,7 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({st.session_state.get
                 df_imp = df_imp[COLS_BITACORA]
                 st.session_state["bitacora_apuestas"] = df_imp
                 guardar_bitacora_persistente(df_imp)
-                st.success(f"✅ Historial restaurado con éxito ({len(df_imp)} apuestas cargadas y sincronizadas).")
+                st.session_state["toast_bitacora"] = f"✅ Historial restaurado con éxito ({len(df_imp)} apuestas cargadas y sincronizadas)."
                 st.rerun()
             except Exception as e_imp:
                 st.error(f"Error al leer el CSV: {e_imp}")
@@ -1965,8 +1976,14 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({st.session_state.get
             neto_val = 0.0
             co_val = 0.0
 
+        if not df_bit.empty and "ID" in df_bit.columns:
+            ids_m = pd.to_numeric(df_bit["ID"], errors="coerce").dropna()
+            nuevo_id_m = int(ids_m.max()) + 1 if not ids_m.empty else 1
+        else:
+            nuevo_id_m = 1
+
         nueva_fila = pd.DataFrame([{
-            "ID": int(df_bit["ID"].max()) + 1 if (not df_bit.empty and "ID" in df_bit.columns) else 1,
+            "ID": nuevo_id_m,
             "Fecha": fecha_ticket_reg.strftime("%Y-%m-%d"),
             "Tipo Ticket": tipo_apuesta_reg,
             "Deporte Principal": deporte_principal_str,
@@ -1991,7 +2008,8 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({st.session_state.get
         df_actualizada = pd.concat([df_bit, nueva_fila], ignore_index=True)
         st.session_state["bitacora_apuestas"] = df_actualizada
         guardar_bitacora_persistente(df_actualizada)
-        st.success("✅ Ticket guardado y sincronizado en almacenamiento persistente.")
+        st.session_state["toast_bitacora"] = f"✅ Ticket #{nuevo_id_m} guardado y sincronizado en almacenamiento persistente."
+        st.rerun()
 
     df_bit_act = st.session_state["bitacora_apuestas"]
     if not df_bit_act.empty:
