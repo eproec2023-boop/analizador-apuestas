@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 19.4 | Instant Auto-Bitácora & Bayesian xG",
+    page_title="Pro Bet Analyzer 19.5 | 28 Competitions: + DFB-Pokal & Copa del Rey",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -343,8 +343,8 @@ button[data-baseweb="tab"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 19.4 <span style="color:#ff8c00;">| INSTANT BITÁCORA & BAYESIAN xG</span></h1>
-<p>Check Directo + Recarga Instantánea en Bitácora • Anclaje Bayesiano 65/35 • 26 Ligas & Gol 1T</p>
+<h1>🏆 PRO BET ANALYZER 19.5 <span style="color:#ff8c00;">| 28 COMPETITIONS: + DFB-POKAL & COPA DEL REY</span></h1>
+<p>DFB-Pokal & Copa del Rey con Telemetría Real + Respaldo de Liga • Gol 1T • Check Bitácora 1-Clic</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -450,14 +450,21 @@ MERCADOS_SISTEMA = {
     ]
 }
 
+def obtener_codigo_temporada_dinamico():
+    hoy = datetime.utcnow()
+    anio_ini = hoy.year if hoy.month >= 7 else hoy.year - 1
+    anio_fin = anio_ini + 1
+    return f"{str(anio_ini)[-2:]}{str(anio_fin)[-2:]}"
+
 # ==============================================================================
-# EXTRACCIÓN EN VIVO DE TORNEOS UEFA CON BOXSCORE REAL Y FILTRO FASE PRINCIPAL
+# EXTRACCIÓN EN VIVO DE TORNEOS UEFA Y COPAS NACIONALES (DFB-POKAL / COPA DEL REY)
 # ==============================================================================
 @st.cache_data(ttl=3600)
 def obtener_telemetria_partido_espn(league_code, event_id):
     res = {
         "HS": np.nan, "HST": np.nan, "HC": np.nan, "HY": np.nan, "HR": np.nan,
-        "AS": np.nan, "AST": np.nan, "AC": np.nan, "AY": np.nan, "AR": np.nan
+        "AS": np.nan, "AST": np.nan, "AC": np.nan, "AY": np.nan, "AR": np.nan,
+        "HTHG": np.nan, "HTAG": np.nan, "Referee": np.nan
     }
     try:
         url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_code}/summary?event={event_id}"
@@ -487,6 +494,25 @@ def obtener_telemetria_partido_espn(league_code, event_id):
                 res[f"{pref}Y"] = int(stats_map["yellowcards"])
             if "redcards" in stats_map:
                 res[f"{pref}R"] = int(stats_map["redcards"])
+
+        # Extraer goles al descanso (1T) y árbitro desde el resumen oficial
+        comp_sum = r.get("header", {}).get("competitions", [{}])[0]
+        officials = comp_sum.get("officials", [])
+        if officials:
+            res["Referee"] = str(officials[0].get("displayName", "")).strip()
+
+        for c_item in comp_sum.get("competitors", []):
+            ha_c = c_item.get("homeAway", "")
+            ls_c = c_item.get("linescores", [])
+            if ls_c and len(ls_c) >= 1:
+                try:
+                    g_1t = int(float(ls_c[0].get("displayValue", ls_c[0].get("value", 0))))
+                    if ha_c == "home":
+                        res["HTHG"] = g_1t
+                    elif ha_c == "away":
+                        res["HTAG"] = g_1t
+                except Exception:
+                    pass
     except Exception:
         pass
     return res
@@ -577,11 +603,142 @@ def cargar_datos_uefa_clubes_espn(league_code):
         df_uefa = df_uefa.sort_values("Date").reset_index(drop=True)
     return df_uefa, sorted(list(equipos_fase_principal))
 
-def obtener_codigo_temporada_dinamico():
+@st.cache_data(ttl=1800)
+def cargar_datos_copa_nacional_espn(league_code, ligas_respaldo_csv):
+    """Carga partidos reales de DFB-Pokal (ger.dfb_pokal) o Copa del Rey (esp.copa_del_rey) + respaldo de liga doméstica."""
+    eventos_unicos = {}
+    equipos_copa = set()
     hoy = datetime.utcnow()
-    anio_ini = hoy.year if hoy.month >= 7 else hoy.year - 1
-    anio_fin = anio_ini + 1
-    return f"{str(anio_ini)[-2:]}{str(anio_fin)[-2:]}"
+    anio_temp = hoy.year if hoy.month >= 7 else hoy.year - 1
+    fecha_inicio_copa = f"{anio_temp}-07-15"
+
+    # 1. Extraer resultados reales y boxscores de la Copa Nacional en ESPN
+    try:
+        url_t = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_code}/teams?limit=150"
+        rt = requests.get(url_t, headers=HEADERS_HTTP, timeout=8).json()
+        for sp in rt.get("sports", []):
+            for lg in sp.get("leagues", []):
+                for tw in lg.get("teams", []):
+                    tm = tw.get("team", {})
+                    nom = tm.get("displayName", "")
+                    tid = str(tm.get("id", ""))
+                    if nom:
+                        equipos_copa.add(nom)
+                    if tid:
+                        url_sc = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_code}/teams/{tid}/schedule"
+                        rsc = requests.get(url_sc, headers=HEADERS_HTTP, timeout=6).json()
+                        for ev in rsc.get("events", []):
+                            f_ev = ev.get("date", "")[:10]
+                            if f_ev < fecha_inicio_copa:
+                                continue
+                            comp = ev.get("competitions", [{}])[0]
+                            if comp.get("status", {}).get("type", {}).get("completed", False):
+                                comps = comp.get("competitors", [])
+                                if len(comps) == 2:
+                                    h_c = comps[0] if comps[0].get("homeAway") == "home" else comps[1]
+                                    a_c = comps[1] if comps[0].get("homeAway") == "home" else comps[0]
+                                    h_nom = h_c.get("team", {}).get("displayName", "")
+                                    a_nom = a_c.get("team", {}).get("displayName", "")
+                                    sc_h = h_c.get("score", 0)
+                                    sc_a = a_c.get("score", 0)
+                                    hg = int(float(sc_h.get("value", sc_h.get("displayValue", 0)))) if isinstance(sc_h, dict) else int(float(sc_h or 0))
+                                    ag = int(float(sc_a.get("value", sc_a.get("displayValue", 0)))) if isinstance(sc_a, dict) else int(float(sc_a or 0))
+                                    ev_id = str(ev.get("id", ""))
+                                    if h_nom and a_nom and ev_id:
+                                        equipos_copa.add(h_nom)
+                                        equipos_copa.add(a_nom)
+                                        if ev_id not in eventos_unicos:
+                                            eventos_unicos[ev_id] = {
+                                                "ev_id": ev_id,
+                                                "Date": f_ev,
+                                                "Tournament": "DFB-Pokal" if "dfb" in league_code else "Copa del Rey",
+                                                "HomeTeam": h_nom,
+                                                "AwayTeam": a_nom,
+                                                "FTHG": hg,
+                                                "FTAG": ag
+                                            }
+    except Exception:
+        pass
+
+    # También consultar el scoreboard reciente para asegurar las últimas eliminatorias jugadas
+    try:
+        url_sb = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_code}/scoreboard?limit=100"
+        rsb = requests.get(url_sb, headers=HEADERS_HTTP, timeout=6).json()
+        for ev in rsb.get("events", []):
+            f_ev = ev.get("date", "")[:10]
+            comp = ev.get("competitions", [{}])[0]
+            comps = comp.get("competitors", [])
+            if len(comps) == 2:
+                h_c = comps[0] if comps[0].get("homeAway") == "home" else comps[1]
+                a_c = comps[1] if comps[0].get("homeAway") == "home" else comps[0]
+                h_nom = h_c.get("team", {}).get("displayName", "")
+                a_nom = a_c.get("team", {}).get("displayName", "")
+                if h_nom:
+                    equipos_copa.add(h_nom)
+                if a_nom:
+                    equipos_copa.add(a_nom)
+                if comp.get("status", {}).get("type", {}).get("completed", False):
+                    sc_h = h_c.get("score", 0)
+                    sc_a = a_c.get("score", 0)
+                    hg = int(float(sc_h.get("value", sc_h.get("displayValue", 0)))) if isinstance(sc_h, dict) else int(float(sc_h or 0))
+                    ag = int(float(sc_a.get("value", sc_a.get("displayValue", 0)))) if isinstance(sc_a, dict) else int(float(sc_a or 0))
+                    ev_id = str(ev.get("id", ""))
+                    if h_nom and a_nom and ev_id and ev_id not in eventos_unicos:
+                        eventos_unicos[ev_id] = {
+                            "ev_id": ev_id,
+                            "Date": f_ev,
+                            "Tournament": "DFB-Pokal" if "dfb" in league_code else "Copa del Rey",
+                            "HomeTeam": h_nom,
+                            "AwayTeam": a_nom,
+                            "FTHG": hg,
+                            "FTAG": ag
+                        }
+    except Exception:
+        pass
+
+    filas_copa = []
+    for ev_id, base_row in eventos_unicos.items():
+        tel = obtener_telemetria_partido_espn(league_code, ev_id)
+        fila_completa = {
+            "Date": base_row["Date"],
+            "Tournament": base_row["Tournament"],
+            "HomeTeam": base_row["HomeTeam"],
+            "AwayTeam": base_row["AwayTeam"],
+            "FTHG": base_row["FTHG"],
+            "FTAG": base_row["FTAG"],
+            **tel
+        }
+        filas_copa.append(fila_completa)
+
+    df_copa = pd.DataFrame(filas_copa)
+
+    # 2. Cargar ligas domésticas de respaldo (1ª + 2ª división) para enriquecer muestra estadística y tabla de fuerza
+    dfs_liga_resp = []
+    for url_csv_l in ligas_respaldo_csv:
+        try:
+            r_l = requests.get(url_csv_l, headers=HEADERS_HTTP, timeout=8)
+            if r_l.status_code == 200:
+                df_tmp_l = pd.read_csv(io.StringIO(r_l.text)).dropna(subset=['HomeTeam', 'AwayTeam', 'FTHG', 'FTAG'])
+                df_tmp_l["Tournament"] = "Liga Doméstica (Respaldo)"
+                dfs_liga_resp.append(df_tmp_l)
+        except Exception:
+            pass
+
+    df_respaldo = pd.concat(dfs_liga_resp, ignore_index=True) if dfs_liga_resp else pd.DataFrame()
+    if not df_copa.empty and not df_respaldo.empty:
+        df_combinado = pd.concat([df_respaldo, df_copa], ignore_index=True)
+    elif not df_copa.empty:
+        df_combinado = df_copa
+    else:
+        df_combinado = df_respaldo
+
+    if not df_combinado.empty and "Date" in df_combinado.columns:
+        df_combinado = df_combinado.sort_values("Date").reset_index(drop=True)
+
+    if not equipos_copa and not df_combinado.empty:
+        equipos_copa = set(df_combinado['HomeTeam'].unique()).union(set(df_combinado['AwayTeam'].unique()))
+
+    return df_combinado, sorted(list(equipos_copa))
 
 # ==============================================================================
 # RECONSTRUCTOR DE TABLA DE POSICIONES Y DETECTOR DE RIESGO DE GOLEADA (BLOWOUT)
@@ -672,9 +829,12 @@ CLASICOS_MUNDIALES = [
     ("real madrid", "ath madrid", "Derbi Madrileño (+18% Fricción)"),
     ("real madrid", "atletico", "Derbi Madrileño (+18% Fricción)"),
     ("barcelona", "espanol", "Derbi Barcelonés (+18% Fricción)"),
+    ("barcelona", "espanyol", "Derbi Barcelonés (+18% Fricción)"),
     ("betis", "sevilla", "El Gran Derbi Sevillano (+20% Fricción)"),
     ("ath bilbao", "sociedad", "Derbi Vasco (+18% Fricción)"),
+    ("athletic", "real sociedad", "Derbi Vasco (+18% Fricción)"),
     ("valencia", "villarreal", "Derbi de la Comunitat (+16% Fricción)"),
+    ("celta", "deportivo", "O Noso Derbi Gallego (+20% Fricción)"),
     ("arsenal", "tottenham", "North London Derby (+18% Fricción)"),
     ("liverpool", "man united", "Clásico de Inglaterra (+18% Fricción)"),
     ("liverpool", "manchester united", "Clásico de Inglaterra (+18% Fricción)"),
@@ -697,6 +857,9 @@ CLASICOS_MUNDIALES = [
     ("dortmund", "schalke", "Revierderby (+20% Fricción)"),
     ("hamburg", "st pauli", "Derbi de Hamburgo (+20% Fricción)"),
     ("koln", "m'gladbach", "Derbi del Rin (+18% Fricción)"),
+    ("cologne", "monchengladbach", "Derbi del Rin (+18% Fricción)"),
+    ("hertha", "union berlin", "Derbi de Berlín (+20% Fricción)"),
+    ("stuttgart", "karlsruher", "Derbi de Baden-Wurtemberg (+20% Fricción)"),
     ("paris sg", "marseille", "Le Classique Francia (+20% Fricción)"),
     ("paris saint-germain", "marseille", "Le Classique Francia (+20% Fricción)"),
     ("lyon", "st etienne", "Derby Rhône-Alpes (+20% Fricción)"),
@@ -1096,6 +1259,8 @@ ESPN_LEAGUE_MAP = {
     "🏆 UEFA Champions League": ("soccer", "uefa.champions"),
     "🥈 UEFA Europa League": ("soccer", "uefa.europa"),
     "🥉 UEFA Conference League": ("soccer", "uefa.europa.conf"),
+    "🇩🇪 DFB-Pokal (Copa de Alemania)": ("soccer", "ger.dfb_pokal"),
+    "🇪🇸 Copa del Rey (España)": ("soccer", "esp.copa_del_rey"),
     "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League (Inglaterra)": ("soccer", "eng.1"),
     "🏴󠁧󠁢󠁥󠁮󠁧󠁿 EFL Championship (Inglaterra 2ª)": ("soccer", "eng.2"),
     "🏴󠁧󠁢󠁥󠁮󠁧󠁿 EFL League One (Inglaterra 3ª)": ("soccer", "eng.3"),
@@ -1164,7 +1329,50 @@ ALIAS_CLUBES_FUTBOL = {
     "racing santander": ["racing", "santander"],
     "st pauli": ["st pauli", "pauli"],
     "fortuna dusseldorf": ["dusseldorf", "fortuna"],
-    "kaiserslautern": ["kaiserslautern", "lautern"]
+    "kaiserslautern": ["kaiserslautern", "lautern"],
+    "hertha bsc": ["hertha", "berlin"],
+    "arminia bielefeld": ["bielefeld", "arminia"],
+    "paderborn": ["paderborn", "sc paderborn"],
+    "hannover 96": ["hannover", "hannover 96"],
+    "1. fc nurnberg": ["nurnberg", "nuremberg"],
+    "1. fc koln": ["koln", "cologne"],
+    "karlsruher sc": ["karlsruher", "ksc"],
+    "greuther furth": ["furth", "greuther"],
+    "eintracht braunschweig": ["braunschweig", "eintracht"],
+    "sv darmstadt 98": ["darmstadt"],
+    "1. fc magdeburg": ["magdeburg"],
+    "ssv ulm 1846": ["ulm"],
+    "jahn regensburg": ["regensburg"],
+    "preussen munster": ["munster"],
+    "elversberg": ["elversberg"],
+    "real betis": ["betis", "real betis"],
+    "celta vigo": ["celta", "celta vigo"],
+    "rayo vallecano": ["rayo", "vallecano"],
+    "deportivo alaves": ["alaves"],
+    "real sociedad": ["sociedad", "real sociedad"],
+    "real valladolid": ["valladolid"],
+    "ud las palmas": ["las palmas"],
+    "rcd mallorca": ["mallorca"],
+    "rcd espanyol": ["espanyol", "espanol"],
+    "cd leganes": ["leganes"],
+    "real oviedo": ["oviedo"],
+    "real zaragoza": ["zaragoza"],
+    "sd huesca": ["huesca"],
+    "elche cf": ["elche"],
+    "cadiz cf": ["cadiz"],
+    "ud almeria": ["almeria"],
+    "granada cf": ["granada"],
+    "levante ud": ["levante"],
+    "cd tenerife": ["tenerife"],
+    "burgos cf": ["burgos"],
+    "cd mirandes": ["mirandes"],
+    "sd eibar": ["eibar"],
+    "albacete": ["albacete"],
+    "fc cartagena": ["cartagena"],
+    "cd castellon": ["castellon"],
+    "cordoba cf": ["cordoba"],
+    "malaga cf": ["malaga"],
+    "racing ferrol": ["ferrol"]
 }
 
 def obtener_claves_busqueda_equipo(nombre_eq):
@@ -1173,6 +1381,21 @@ def obtener_claves_busqueda_equipo(nombre_eq):
         return ALIAS_CLUBES_FUTBOL[n_low]
     palabras = [w for w in re.sub(r'[^a-zA-Z\s]', '', n_low).split() if len(w) > 3 and w not in ["club", "real", "sport", "united", "city", "calcio", "deportivo"]]
     return palabras if palabras else [n_low]
+
+def buscar_partidos_equipo_flexible(df_base, nombre_eq, col_equipo="HomeTeam"):
+    """Busca los últimos partidos del equipo por coincidencia exacta o alias/subcadena (ideal para Copas Nacionales)."""
+    if df_base.empty or col_equipo not in df_base.columns:
+        return pd.DataFrame()
+    exactos = df_base[df_base[col_equipo] == nombre_eq]
+    if len(exactos) >= 3:
+        return exactos.tail(6).copy()
+
+    claves = obtener_claves_busqueda_equipo(nombre_eq)
+    mask = df_base[col_equipo].astype(str).str.lower().apply(lambda x: any(k in x for k in claves))
+    aprox = df_base[mask]
+    if not aprox.empty:
+        return aprox.tail(6).copy()
+    return exactos.tail(6).copy()
 
 @st.cache_data(ttl=1800)
 def detectar_arbitro_asignado_espn(sport, league, eq_loc, eq_vis):
@@ -1200,7 +1423,7 @@ def obtener_catalogo_equipos_y_logos_espn(sport, league):
     if not sport or not league:
         return mapa_ids, mapa_logos
     try:
-        url = f"https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/teams?limit=120"
+        url = f"https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/teams?limit=150"
         r = requests.get(url, headers=HEADERS_HTTP, timeout=8).json()
         for sp in r.get("sports", []):
             for lg in sp.get("leagues", []):
@@ -1319,13 +1542,28 @@ def obtener_reporte_lesiones_espn(sport, league, eq_a, eq_b):
         except Exception:
             pass
     else:
-        mapa_ids, _ = obtener_catalogo_equipos_y_logos_espn("soccer", league)
-        tid_a = mapa_ids.get(eq_a) or mapa_ids.get(eq_a.lower(), "")
-        tid_b = mapa_ids.get(eq_b) or mapa_ids.get(eq_b.lower(), "")
+        ligas_busq = [league]
+        if league == "ger.dfb_pokal":
+            ligas_busq.extend(["ger.1", "ger.2"])
+        elif league == "esp.copa_del_rey":
+            ligas_busq.extend(["esp.1", "esp.2"])
+
+        tid_a, lg_a, tid_b, lg_b = "", league, "", league
+        for lg_cand in ligas_busq:
+            mapa_ids, _ = obtener_catalogo_equipos_y_logos_espn("soccer", lg_cand)
+            if not tid_a:
+                tid_a = mapa_ids.get(eq_a) or mapa_ids.get(eq_a.lower(), "")
+                if tid_a:
+                    lg_a = lg_cand
+            if not tid_b:
+                tid_b = mapa_ids.get(eq_b) or mapa_ids.get(eq_b.lower(), "")
+                if tid_b:
+                    lg_b = lg_cand
+
         if tid_a:
-            filas_inj.extend(extraer_lesiones_desde_roster_espn("soccer", league, tid_a, eq_a))
+            filas_inj.extend(extraer_lesiones_desde_roster_espn("soccer", lg_a, tid_a, eq_a))
         if tid_b:
-            filas_inj.extend(extraer_lesiones_desde_roster_espn("soccer", league, tid_b, eq_b))
+            filas_inj.extend(extraer_lesiones_desde_roster_espn("soccer", lg_b, tid_b, eq_b))
 
     return pd.DataFrame(filas_inj)
 
@@ -1709,7 +1947,7 @@ def obtener_catalogo_maestro_entidades():
         except Exception:
             pass
 
-    for lg_uefa in ["uefa.champions", "uefa.europa", "uefa.europa.conf"]:
+    for lg_uefa in ["uefa.champions", "uefa.europa", "uefa.europa.conf", "ger.dfb_pokal", "esp.copa_del_rey"]:
         _, eqs_u = cargar_datos_uefa_clubes_espn(lg_uefa)
         clubes_fut.update(eqs_u)
 
@@ -1870,7 +2108,7 @@ st.sidebar.markdown("---")
 
 st.sidebar.markdown("### 🎯 Selector Maestro de Deporte")
 opciones_deportes = [
-    "⚽ Fútbol (26 Torneos: 1ª + 8 Ligas 2º Orden + Gol 1T)",
+    "⚽ Fútbol (28 Torneos: + DFB-Pokal, Copa del Rey & Gol 1T)",
     "🎾 Tenis (ATP / WTA Superficie 2x, Aces + De-Vig)",
     "🏒 Hockey sobre Hielo (NHL - SOG Over, Penalizaciones 2' + De-Vig)",
     "🏀 Basketball (NBA - Local/Visita, B2B + Spread + De-Vig)",
@@ -2152,7 +2390,7 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({total_tickets_bit} t
         st.download_button("📥 Descargar Respaldo Bitácora en CSV / Excel", data=csv_export, file_name="bitacora_pro_bet_analyzer.csv", mime="text/csv")
 
 # ==============================================================================
-# 1. MÓDULO FÚTBOL (26 COMPETICIONES + ANCLAJE BAYESIANO PERMANENTE + GOL 1T)
+# 1. MÓDULO FÚTBOL (28 COMPETICIONES: + DFB-POKAL & COPA DEL REY + GOL 1T)
 # ==============================================================================
 if deporte_activo.startswith("⚽"):
     st.sidebar.markdown("### 🏆 1. Competición y Equipos")
@@ -2161,6 +2399,8 @@ if deporte_activo.startswith("⚽"):
         "🏆 UEFA Champions League": "UEFA_CHAMPIONS",
         "🥈 UEFA Europa League": "UEFA_EUROPA",
         "🥉 UEFA Conference League": "UEFA_CONFERENCE",
+        "🇩🇪 DFB-Pokal (Copa de Alemania)": "COPA_DFB_POKAL",
+        "🇪🇸 Copa del Rey (España)": "COPA_DEL_REY",
         "🏴󠁧󠁢󠁥󠁮󠁧󠁿 Premier League (Inglaterra)": f"https://www.football-data.co.uk/mmz4281/{cod_temp_act}/E0.csv",
         "🏴󠁧󠁢󠁥󠁮󠁧󠁿 EFL Championship (Inglaterra 2ª)": f"https://www.football-data.co.uk/mmz4281/{cod_temp_act}/E1.csv",
         "🏴󠁧󠁢󠁥󠁮󠁧󠁿 EFL League One (Inglaterra 3ª)": f"https://www.football-data.co.uk/mmz4281/{cod_temp_act}/E2.csv",
@@ -2185,7 +2425,7 @@ if deporte_activo.startswith("⚽"):
         "🇦🇷 Liga Profesional (Argentina)": "https://www.football-data.co.uk/new/ARG.csv",
         "🇲🇽 Liga MX (México)": "https://www.football-data.co.uk/new/MEX.csv"
     }
-    liga_sel = st.sidebar.selectbox("Selecciona la Liga / Torneo (26):", list(LIGAS_FUT.keys()))
+    liga_sel = st.sidebar.selectbox("Selecciona la Liga / Copa (28):", list(LIGAS_FUT.keys()))
 
     es_liga_sin_tiros_betano = any(tag in liga_sel for tag in ["2ª", "3ª", "4ª", "Nations League", "MLS", "Brasileirão", "Argentina", "Liga MX"])
     modo_liga_secundaria = st.sidebar.checkbox(
@@ -2196,6 +2436,7 @@ if deporte_activo.startswith("⚽"):
 
     @st.cache_data(ttl=1800)
     def cargar_datos_futbol_real(codigo_o_url):
+        cod_t = obtener_codigo_temporada_dinamico()
         if codigo_o_url == "NATIONS_LEAGUE":
             df_nl = cargar_datos_nations_league()
             eqs_nl = sorted(list(set(df_nl['HomeTeam'].unique()).union(set(df_nl['AwayTeam'].unique())))) if not df_nl.empty else []
@@ -2206,6 +2447,22 @@ if deporte_activo.startswith("⚽"):
             return cargar_datos_uefa_clubes_espn("uefa.europa")
         if codigo_o_url == "UEFA_CONFERENCE":
             return cargar_datos_uefa_clubes_espn("uefa.europa.conf")
+        if codigo_o_url == "COPA_DFB_POKAL":
+            return cargar_datos_copa_nacional_espn(
+                "ger.dfb_pokal",
+                [
+                    f"https://www.football-data.co.uk/mmz4281/{cod_t}/D1.csv",
+                    f"https://www.football-data.co.uk/mmz4281/{cod_t}/D2.csv"
+                ]
+            )
+        if codigo_o_url == "COPA_DEL_REY":
+            return cargar_datos_copa_nacional_espn(
+                "esp.copa_del_rey",
+                [
+                    f"https://www.football-data.co.uk/mmz4281/{cod_t}/SP1.csv",
+                    f"https://www.football-data.co.uk/mmz4281/{cod_t}/SP2.csv"
+                ]
+            )
 
         try:
             resp = requests.get(codigo_o_url, headers=HEADERS_HTTP, timeout=10)
@@ -2235,8 +2492,17 @@ if deporte_activo.startswith("⚽"):
     eq_l = c1.selectbox("🏠 Local", equipos_fut, index=0)
     eq_v = c2.selectbox("✈️ Visita", equipos_fut, index=1 if len(equipos_fut) > 1 else 0)
 
-    info_pos_l = mapa_puestos_liga.get(eq_l, {"pos": 10, "pts": 0, "pj": 0, "dg": 0, "ppp": 1.2})
-    info_pos_v = mapa_puestos_liga.get(eq_v, {"pos": 10, "pts": 0, "pj": 0, "dg": 0, "ppp": 1.2})
+    def buscar_info_tabla_flexible(nombre_eq, mapa_p):
+        if nombre_eq in mapa_p:
+            return mapa_p[nombre_eq]
+        claves = obtener_claves_busqueda_equipo(nombre_eq)
+        for k_eq, val_info in mapa_p.items():
+            if any(cl in k_eq.lower() for cl in claves):
+                return val_info
+        return {"pos": 18, "pts": 0, "pj": 0, "dg": 0, "ppp": 1.15}
+
+    info_pos_l = buscar_info_tabla_flexible(eq_l, mapa_puestos_liga)
+    info_pos_v = buscar_info_tabla_flexible(eq_v, mapa_puestos_liga)
 
     col_opt1, col_opt2 = st.sidebar.columns(2)
     usar_amortiguador = col_opt1.checkbox("🛡️ Bayes + Market Prior (65/35)", value=True)
@@ -2248,6 +2514,15 @@ if deporte_activo.startswith("⚽"):
 
     espn_sp, espn_lg = ESPN_LEAGUE_MAP.get(liga_sel, ("soccer", "eng.1"))
     _, mapa_logos_fut = obtener_catalogo_equipos_y_logos_espn(espn_sp, espn_lg)
+    if espn_lg == "ger.dfb_pokal":
+        _, logos_d1 = obtener_catalogo_equipos_y_logos_espn("soccer", "ger.1")
+        _, logos_d2 = obtener_catalogo_equipos_y_logos_espn("soccer", "ger.2")
+        mapa_logos_fut = {**logos_d2, **logos_d1, **mapa_logos_fut}
+    elif espn_lg == "esp.copa_del_rey":
+        _, logos_s1 = obtener_catalogo_equipos_y_logos_espn("soccer", "esp.1")
+        _, logos_s2 = obtener_catalogo_equipos_y_logos_espn("soccer", "esp.2")
+        mapa_logos_fut = {**logos_s2, **logos_s1, **mapa_logos_fut}
+
     logo_eq_l, fb_eq_l = buscar_logo_equipo(eq_l, mapa_logos_fut, "#ff6b00")
     logo_eq_v, fb_eq_v = buscar_logo_equipo(eq_v, mapa_logos_fut, "#38bdf8")
 
@@ -2365,8 +2640,8 @@ if deporte_activo.startswith("⚽"):
     p_limp_btts, vig_btts = calcular_probabilidades_limpias_devig([cuota_btts_si, cuota_btts_no])
     p_limp_tarj, vig_tarj = calcular_probabilidades_limpias_devig([cuota_over_tarj, cuota_under_tarj])
 
-    p_l = df_csv[df_csv['HomeTeam'] == eq_l].tail(6).copy() if not df_csv.empty else pd.DataFrame()
-    p_v = df_csv[df_csv['AwayTeam'] == eq_v].tail(6).copy() if not df_csv.empty else pd.DataFrame()
+    p_l = buscar_partidos_equipo_flexible(df_csv, eq_l, "HomeTeam")
+    p_v = buscar_partidos_equipo_flexible(df_csv, eq_v, "AwayTeam")
 
     tiene_tiros_csv = ('HS' in df_csv.columns and not p_l.empty and not p_v.empty and not p_l['HS'].dropna().empty and not p_v['AS'].dropna().empty)
     tiene_tarjetas_csv = ('HY' in df_csv.columns and not p_l.empty and not p_v.empty and not p_l['HY'].dropna().empty and not p_v['AY'].dropna().empty)
