@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 19.6 | SRI 15% Tax-Adjusted EV & 28 Competitions",
+    page_title="Pro Bet Analyzer 19.7 | NHL Pro Engine & SRI 15% Tax-Adjusted EV",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -343,8 +343,8 @@ button[data-baseweb="tab"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 19.6 <span style="color:#ff8c00;">| SRI 15% TAX-ADJUSTED EV & 28 LEAGUES</span></h1>
-<p>Cálculo Real Post-Impuesto SRI (15%) • DFB-Pokal & Copa del Rey • Gol 1T & Bitácora Google Sheets</p>
+<h1>🏆 PRO BET ANALYZER 19.7 <span style="color:#ff8c00;">| NHL PRO ENGINE & SRI 15% EV</span></h1>
+<p>NHL Calibrado (Bayes 65/35 + Goalies 4 Niveles + Power Play + Empty Net) • 28 Torneos Fútbol • Bitácora Cloud</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -428,11 +428,13 @@ MERCADOS_SISTEMA = {
     ],
     "🏒 Hockey (NHL)": [
         "Moneyline NHL (Inc. Prórroga)",
-        "Hándicap / Puck Line NHL",
+        "Tiempo Reglamentario 60' (1X2)",
+        "Hándicap / Puck Line NHL (-1.5 / +1.5)",
         "Total Goles NHL (Over 5.5 / 6.0 / 6.5)",
         "Total Goles NHL (Under 5.5 / 6.0 / 6.5)",
         "Shots on Goal (SOG) Totales (Over)",
         "Shots on Goal (SOG) Equipo Local (Over)",
+        "Shots on Goal (SOG) Equipo Visita (Over)",
         "Total Penalizaciones de 2 Minutos Partido (7+ / 8+ / 9+)",
         "Penalizaciones de 2 Minutos Equipo Local (3+ / 4+ / 5+)",
         "Penalizaciones de 2 Minutos Equipo Visita (3+ / 4+ / 5+)"
@@ -1652,7 +1654,7 @@ def renderizar_panel_bajas_y_factor(sport, league, eq_loc, eq_vis, key_prefix):
     return 1.0 - (imp_loc / 100.0), 1.0 - (imp_vis / 100.0), imp_loc, imp_vis
 
 # ==============================================================================
-# FUNCIONES GLOBALES DE DATOS DEPORTIVOS (NATIONS LEAGUE, ESPN, NHL 2-MIN PENALTIES)
+# FUNCIONES GLOBALES DE DATOS DEPORTIVOS (NATIONS LEAGUE, ESPN, NHL PRO ENGINE)
 # ==============================================================================
 SELECCIONES_UEFA = [
     "Albania", "Andorra", "Armenia", "Austria", "Azerbaijan", "Belarus", "Belgium",
@@ -1748,6 +1750,7 @@ def extraer_ultimos_partidos_reales_espn(sport, league, team_id, nombre_equipo, 
 def obtener_catalogo_equipos_nhl():
     mapa = {}
     mapa_logos = {}
+    mapa_stats_nhl = {}
     try:
         r = requests.get("https://api-web.nhle.com/v1/standings/now", headers=HEADERS_HTTP, timeout=8).json()
         for t in r.get("standings", []):
@@ -1758,9 +1761,45 @@ def obtener_catalogo_equipos_nhl():
                 mapa[nombre] = abbrev
                 if logo_url:
                     mapa_logos[nombre.lower()] = logo_url
+
+                pj = max(int(t.get("gamesPlayed", 1)), 1)
+                gf_tot = float(t.get("goalFor", pj * 3.0))
+                ga_tot = float(t.get("goalAgainst", pj * 3.0))
+                pts = int(t.get("points", 0))
+                wins = int(t.get("wins", 0))
+                reg_wins = int(t.get("regulationWins", wins))
+                ot_losses = int(t.get("otLosses", 0))
+                ot_wins = max(wins - reg_wins, 0)
+                ot_games = ot_wins + ot_losses
+                ot_win_rate = round(ot_wins / ot_games, 3) if ot_games >= 2 else 0.50
+
+                home_pj = max(int(t.get("homeGamesPlayed", 1)), 1)
+                home_gf = float(t.get("homeGoalsFor", home_pj * 3.1)) / home_pj
+                home_ga = float(t.get("homeGoalsAgainst", home_pj * 2.9)) / home_pj
+
+                road_pj = max(int(t.get("roadGamesPlayed", 1)), 1)
+                road_gf = float(t.get("roadGoalsFor", road_pj * 2.9)) / road_pj
+                road_ga = float(t.get("roadGoalsAgainst", road_pj * 3.1)) / road_pj
+
+                mapa_stats_nhl[nombre] = {
+                    "abbrev": abbrev,
+                    "pj": pj,
+                    "pts": pts,
+                    "pt_pct": round(float(t.get("pointPctg", 0.50)), 3),
+                    "gf_pg": round(gf_tot / pj, 2),
+                    "ga_pg": round(ga_tot / pj, 2),
+                    "home_gf_pg": round(home_gf, 2),
+                    "home_ga_pg": round(home_ga, 2),
+                    "road_gf_pg": round(road_gf, 2),
+                    "road_ga_pg": round(road_ga, 2),
+                    "ot_wins": ot_wins,
+                    "ot_losses": ot_losses,
+                    "ot_win_rate": ot_win_rate,
+                    "streak": f"{t.get('streakCode', '')}{t.get('streakCount', '')}"
+                }
     except Exception:
         pass
-    return mapa, mapa_logos
+    return mapa, mapa_logos, mapa_stats_nhl
 
 @st.cache_data(ttl=1200)
 def obtener_boxscore_y_penalizaciones_2min_nhl(game_id):
@@ -1799,22 +1838,36 @@ def obtener_boxscore_y_penalizaciones_2min_nhl(game_id):
     return h_sog, a_sog, h_pen2, a_pen2
 
 @st.cache_data(ttl=900)
-def extraer_ultimos_partidos_nhl_completo(abbrev, condicion="HOME", n_partidos=5):
+def extraer_ultimos_partidos_nhl_completo(abbrev, condicion="HOME", n_partidos=6):
     if not abbrev:
-        return pd.DataFrame()
-    filas = []
+        return pd.DataFrame(), pd.DataFrame()
+    filas_cond = []
+    filas_todas = []
     try:
         r = requests.get(f"https://api-web.nhle.com/v1/club-schedule-season/{abbrev}/now", headers=HEADERS_HTTP, timeout=8).json()
+        juegos_todos = [g for g in r.get("games", []) if g.get("gameState") in ["OFF", "FINAL"]]
+
+        for g in juegos_todos[-3:]:
+            h_tm = g.get("homeTeam", {})
+            a_tm = g.get("awayTeam", {})
+            es_l = (h_tm.get("abbrev", "") == abbrev)
+            gf_t = int(h_tm.get("score", 0)) if es_l else int(a_tm.get("score", 0))
+            gc_t = int(a_tm.get("score", 0)) if es_l else int(h_tm.get("score", 0))
+            filas_todas.append({
+                "Fecha": g.get("gameDate", ""),
+                "Goles a Favor": gf_t,
+                "Goles en Contra": gc_t
+            })
+
         juegos_filtrados = []
-        for g in r.get("games", []):
-            if g.get("gameState") in ["OFF", "FINAL"]:
-                h_ab = g.get("homeTeam", {}).get("abbrev", "")
-                es_local = (h_ab == abbrev)
-                if condicion == "HOME" and not es_local:
-                    continue
-                if condicion == "AWAY" and es_local:
-                    continue
-                juegos_filtrados.append(g)
+        for g in juegos_todos:
+            h_ab = g.get("homeTeam", {}).get("abbrev", "")
+            es_local = (h_ab == abbrev)
+            if condicion == "HOME" and not es_local:
+                continue
+            if condicion == "AWAY" and es_local:
+                continue
+            juegos_filtrados.append(g)
 
         for g in juegos_filtrados[-n_partidos:]:
             gid = g.get("id")
@@ -1839,7 +1892,7 @@ def extraer_ultimos_partidos_nhl_completo(abbrev, condicion="HOME", n_partidos=5
             tipo_cierre = g.get("periodDescriptor", {}).get("periodType", "REG")
             cierre_lbl = "60' Reg." if tipo_cierre == "REG" else f"Prórroga ({tipo_cierre})"
 
-            filas.append({
+            filas_cond.append({
                 "Fecha": fecha,
                 "Condición": "🏠 Local" if es_local else "✈️ Visita",
                 "Rival": rival,
@@ -1857,10 +1910,13 @@ def extraer_ultimos_partidos_nhl_completo(abbrev, condicion="HOME", n_partidos=5
             })
     except Exception:
         pass
-    df_out = pd.DataFrame(filas)
+    df_out = pd.DataFrame(filas_cond)
     if not df_out.empty:
         df_out = df_out.sort_values("Fecha")
-    return df_out
+    df_all_out = pd.DataFrame(filas_todas)
+    if not df_all_out.empty:
+        df_all_out = df_all_out.sort_values("Fecha")
+    return df_out, df_all_out
 
 # ==============================================================================
 # MOTOR DE TENIS CONECTADO EN VIVO A ESPN (SUPERFICIE 2X + DESGASTE + ACES)
@@ -1959,7 +2015,7 @@ def obtener_catalogo_maestro_entidades():
     tenistas_todos = sorted(list(set(list(cat_atp.keys()) + list(cat_wta.keys()) + list(ACES_BASE_AUDITADOS.keys()))))
     catalogo["🎾 Tenis (ATP / WTA)"] = tenistas_todos
 
-    m_nhl, _ = obtener_catalogo_equipos_nhl()
+    m_nhl, _, _ = obtener_catalogo_equipos_nhl()
     catalogo["🏒 Hockey (NHL)"] = sorted(list(m_nhl.keys())) if m_nhl else ["New York Rangers", "Boston Bruins", "Edmonton Oilers"]
 
     m_nba, _ = obtener_catalogo_equipos_y_logos_espn("basketball", "nba")
@@ -2108,15 +2164,15 @@ aplicar_impuesto_sri = st.sidebar.checkbox(
 col_k1, col_k2 = st.sidebar.columns(2)
 kelly_opcion = col_k1.selectbox("Fracción Kelly", ["25% (Prudente)", "50% (Medio)", "15% (Conservador)"], index=0)
 fraccion_kelly_val = 0.25 if "25%" in kelly_opcion else (0.50 if "50%" in kelly_opcion else 0.15)
-min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 62.0, 1.0)
+min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 64.0, 1.0)
 min_edge_filtro = st.sidebar.slider("Edge Neto Mínimo para Apostar (%)", 5.0, 25.0, 8.0, 1.0)
 st.sidebar.markdown("---")
 
 st.sidebar.markdown("### 🎯 Selector Maestro de Deporte")
 opciones_deportes = [
     "⚽ Fútbol (28 Torneos: + DFB-Pokal, Copa del Rey & Gol 1T)",
+    "🏒 Hockey sobre Hielo (NHL Pro Engine - Bayes 65/35 + Goalies + PP/PK)",
     "🎾 Tenis (ATP / WTA Superficie 2x, Aces + De-Vig)",
-    "🏒 Hockey sobre Hielo (NHL - SOG Over, Penalizaciones 2' + De-Vig)",
     "🏀 Basketball (NBA - Local/Visita, B2B + Spread + De-Vig)",
     "🏈 Fútbol Americano (NFL - Local/Visita, Clima + Spread + De-Vig)",
     "⚾ Béisbol (MLB - API ESPN + Escudos + De-Vig)"
@@ -2976,7 +3032,307 @@ if deporte_activo.startswith("⚽"):
 
 
 # ==============================================================================
-# 2. MÓDULO TENIS (SUPERFICIE 2X + DESGASTE CALIBRADO + INDOOR/ALTURA + DE-VIG)
+# 2. MÓDULO HOCKEY SOBRE HIELO (NHL PRO ENGINE: BAYES 65/35 + GOALIES 4 NIVELES + OT/SO + EMPTY NET)
+# ==============================================================================
+elif deporte_activo.startswith("🏒"):
+    st.sidebar.markdown("### 🏒 1. Equipos NHL")
+    mapa_nhl, mapa_logos_nhl, mapa_stats_nhl = obtener_catalogo_equipos_nhl()
+    if not mapa_nhl:
+        st.error("No se pudo conectar con la API Oficial de la NHL (api-web.nhle.com).")
+        st.stop()
+
+    lista_nhl = sorted(list(mapa_nhl.keys()))
+    col_nhl1, col_nhl2 = st.sidebar.columns(2)
+    nh_l = col_nhl1.selectbox("🏠 Local (Home)", lista_nhl, index=0)
+    nh_v = col_nhl2.selectbox("✈️ Visita (Road)", lista_nhl, index=1 if len(lista_nhl) > 1 else 0)
+
+    logo_nh_l, fb_nh_l = buscar_logo_equipo(nh_l, mapa_logos_nhl, "#ff6b00")
+    logo_nh_v, fb_nh_v = buscar_logo_equipo(nh_v, mapa_logos_nhl, "#38bdf8")
+
+    st.sidebar.markdown("### 🥅 Porteros Confirmados (4 Niveles)")
+    opciones_goalie = [
+        "Titular Estándar (1.00x)",
+        "Élite / Top-10 (-8% GC)",
+        "Suplente / Backup (+11% GC)",
+        "3er Arquero / Emergencia (+18% GC)"
+    ]
+    g_col1, g_col2 = st.sidebar.columns(2)
+    portero_l = g_col1.selectbox(f"Arco {nh_l[:12]}", opciones_goalie, index=0)
+    portero_v = g_col2.selectbox(f"Arco {nh_v[:12]}", opciones_goalie, index=0)
+
+    def obtener_mult_goalie(sel_g):
+        if "Élite" in sel_g:
+            return 0.92
+        if "Suplente" in sel_g:
+            return 1.11
+        if "3er" in sel_g:
+            return 1.18
+        return 1.00
+
+    mult_portero_l = obtener_mult_goalie(portero_l)
+    mult_portero_v = obtener_mult_goalie(portero_v)
+
+    col_nh_opt1, col_nh_opt2 = st.sidebar.columns(2)
+    usar_bayes_nhl = col_nh_opt1.checkbox("🛡️ Bayes + Market Prior (65/35)", value=True)
+    usar_empty_net = col_nh_opt2.checkbox("🥅 Ajuste Empty Net (+0.18g)", value=True)
+
+    mult_bajas_nl, mult_bajas_nv, pct_baja_nl, pct_baja_nv = renderizar_panel_bajas_y_factor("hockey", "nhl", nh_l, nh_v, f"nhl_{nh_l}_{nh_v}")
+
+    st.sidebar.markdown("---")
+    st.sidebar.markdown("### 🟠 2. Cuotas Betano NHL (ML, 60', Puck Line & Goles)")
+    c_nh_l = st.sidebar.number_input(f"Moneyline {nh_l} (Inc. OT/SO)", 1.01, 20.0, 1.85, 0.05)
+    c_nh_v = st.sidebar.number_input(f"Moneyline {nh_v} (Inc. OT/SO)", 1.01, 20.0, 1.98, 0.05)
+
+    cb_60_1, cb_60_2, cb_60_3 = st.sidebar.columns(3)
+    c_reg_1 = cb_60_1.number_input("60' Local (1)", 1.01, 25.0, 2.30, 0.05)
+    c_reg_x = cb_60_2.number_input("60' Empate (X)", 1.01, 25.0, 4.10, 0.05)
+    c_reg_2 = cb_60_3.number_input("60' Visita (2)", 1.01, 25.0, 2.50, 0.05)
+
+    handicap_nhl_loc = st.sidebar.number_input(f"Hándicap / Puck Line {nh_l} (ej. -1.5, +1.5)", -6.5, 6.5, -1.5, 0.5)
+    c_hc_nhl_l = st.sidebar.number_input(f"Cuota {nh_l} ({handicap_nhl_loc:+.1f})", 1.01, 15.0, 2.45 if handicap_nhl_loc < 0 else 1.55, 0.05)
+    c_hc_nhl_v = st.sidebar.number_input(f"Cuota {nh_v} ({-handicap_nhl_loc:+.1f})", 1.01, 15.0, 1.55 if handicap_nhl_loc < 0 else 2.45, 0.05)
+
+    linea_nhl = st.sidebar.selectbox("Línea Goles Totales NHL (Inc. OT)", [5.5, 6.0, 6.5], index=1)
+    c_ov_nhl = st.sidebar.number_input(f"Cuota Over {linea_nhl} Goles", 1.01, 15.0, 1.88, 0.05)
+    c_un_nhl = st.sidebar.number_input(f"Cuota Under {linea_nhl} Goles", 1.01, 15.0, 1.92, 0.05)
+
+    with st.spinner(f"Analizando telemetría NHL (65/35 Bayes, SOG, Penalizaciones 2', OT/SO) de {nh_l} y {nh_v}..."):
+        df_nhl_l, df_nhl_l_all = extraer_ultimos_partidos_nhl_completo(mapa_nhl[nh_l], condicion="HOME", n_partidos=6)
+        df_nhl_v, df_nhl_v_all = extraer_ultimos_partidos_nhl_completo(mapa_nhl[nh_v], condicion="AWAY", n_partidos=6)
+
+    b2b_nl, msg_b2b_nl = detectar_fatiga_back_to_back(df_nhl_l_all, "Fecha")
+    b2b_nv, msg_b2b_nv = detectar_fatiga_back_to_back(df_nhl_v_all, "Fecha")
+    mult_b2b_of_l = 0.94 if b2b_nl else 1.00
+    mult_b2b_of_v = 0.94 if b2b_nv else 1.00
+
+    st_l = mapa_stats_nhl.get(nh_l, {"gf_pg": 3.05, "ga_pg": 2.95, "home_gf_pg": 3.15, "home_ga_pg": 2.85, "ot_win_rate": 0.50, "pts": 0, "pj": 1, "streak": "-"})
+    st_v = mapa_stats_nhl.get(nh_v, {"gf_pg": 2.95, "ga_pg": 3.05, "road_gf_pg": 2.90, "road_ga_pg": 3.10, "ot_win_rate": 0.50, "pts": 0, "pj": 1, "streak": "-"})
+
+    p_limp_ml_nhl, vig_ml_nhl = calcular_probabilidades_limpias_devig([c_nh_l, c_nh_v])
+    p_limp_60_nhl, vig_60_nhl = calcular_probabilidades_limpias_devig([c_reg_1, c_reg_x, c_reg_2])
+    p_limp_hc_nhl, vig_hc_nhl = calcular_probabilidades_limpias_devig([c_hc_nhl_l, c_hc_nhl_v])
+    p_limp_gl_nhl, vig_gl_nhl = calcular_probabilidades_limpias_devig([c_ov_nhl, c_un_nhl])
+
+    media_nhl_global = 3.02
+    xg_mkt_nhl_l, xg_mkt_nhl_v = estimar_xg_implicito_mercado(p_limp_ml_nhl[0], p_limp_ml_nhl[1], media_tot_liga=6.04)
+
+    w_nh_l = calcular_pesos_recencia_exponencial(df_nhl_l, "Fecha", 0.035) if not df_nhl_l.empty else np.array([])
+    w_nh_v = calcular_pesos_recencia_exponencial(df_nhl_v, "Fecha", 0.035) if not df_nhl_v.empty else np.array([])
+
+    gf_rec_l = float(np.average(df_nhl_l["Goles a Favor"], weights=w_nh_l)) if not df_nhl_l.empty else st_l["home_gf_pg"]
+    gc_rec_l = float(np.average(df_nhl_l["Goles en Contra"], weights=w_nh_l)) if not df_nhl_l.empty else st_l["home_ga_pg"]
+    gf_rec_v = float(np.average(df_nhl_v["Goles a Favor"], weights=w_nh_v)) if not df_nhl_v.empty else st_v["road_gf_pg"]
+    gc_rec_v = float(np.average(df_nhl_v["Goles en Contra"], weights=w_nh_v)) if not df_nhl_v.empty else st_v["road_ga_pg"]
+
+    # Combinar forma reciente local/visita (60%) + promedio estructural de temporada en casa/gira (40%)
+    gf_base_l = 0.60 * gf_rec_l + 0.40 * st_l["home_gf_pg"]
+    gc_base_l = 0.60 * gc_rec_l + 0.40 * st_l["home_ga_pg"]
+    gf_base_v = 0.60 * gf_rec_v + 0.40 * st_v["road_gf_pg"]
+    gc_base_v = 0.60 * gc_rec_v + 0.40 * st_v["road_ga_pg"]
+
+    peso_nhl_l = min((len(df_nhl_l) / 6.0) * 0.65, 0.65) if usar_bayes_nhl else 1.0
+    peso_nhl_v = min((len(df_nhl_v) / 6.0) * 0.65, 0.65) if usar_bayes_nhl else 1.0
+
+    gf_nhl_l = (peso_nhl_l * gf_base_l) + ((1.0 - peso_nhl_l) * xg_mkt_nhl_l)
+    gc_nhl_l = (peso_nhl_l * gc_base_l) + ((1.0 - peso_nhl_l) * xg_mkt_nhl_v)
+    gf_nhl_v = (peso_nhl_v * gf_base_v) + ((1.0 - peso_nhl_v) * xg_mkt_nhl_v)
+    gc_nhl_v = (peso_nhl_v * gc_base_v) + ((1.0 - peso_nhl_v) * xg_mkt_nhl_l)
+
+    factor_bajas_real_nl = 1.0 - ((pct_baja_nl / 100.0) * 0.55)
+    factor_bajas_real_nv = 1.0 - ((pct_baja_nv / 100.0) * 0.55)
+
+    gf_nhl_l = gf_nhl_l * factor_bajas_real_nl * mult_b2b_of_l
+    gf_nhl_v = gf_nhl_v * factor_bajas_real_nv * mult_b2b_of_v
+    gc_nhl_l = gc_nhl_l * mult_portero_l * (1.05 if b2b_nl else 1.0)
+    gc_nhl_v = gc_nhl_v * mult_portero_v * (1.05 if b2b_nv else 1.0)
+
+    # Penalizaciones de 2 minutos y efecto en Power Play
+    p2_prop_l_s = df_nhl_l["Penalizaciones 2' Propias"].dropna() if "Penalizaciones 2' Propias" in df_nhl_l else pd.Series(dtype=float)
+    p2_riv_l_s = df_nhl_l["Penalizaciones 2' Rival"].dropna() if "Penalizaciones 2' Rival" in df_nhl_l else pd.Series(dtype=float)
+    p2_prop_v_s = df_nhl_v["Penalizaciones 2' Propias"].dropna() if "Penalizaciones 2' Propias" in df_nhl_v else pd.Series(dtype=float)
+    p2_riv_v_s = df_nhl_v["Penalizaciones 2' Rival"].dropna() if "Penalizaciones 2' Rival" in df_nhl_v else pd.Series(dtype=float)
+
+    pen2_prop_l = float(p2_prop_l_s.mean()) if not p2_prop_l_s.empty else 3.4
+    pen2_riv_l = float(p2_riv_l_s.mean()) if not p2_riv_l_s.empty else 3.4
+    pen2_prop_v = float(p2_prop_v_s.mean()) if not p2_prop_v_s.empty else 3.6
+    pen2_riv_v = float(p2_riv_v_s.mean()) if not p2_riv_v_s.empty else 3.4
+
+    lam_pen2_loc = round(max((pen2_prop_l + pen2_riv_v) / 2.0, 1.2), 2)
+    lam_pen2_vis = round(max((pen2_prop_v + pen2_riv_l) / 2.0, 1.2), 2)
+    lam_pen2_tot = round(lam_pen2_loc + lam_pen2_vis, 2)
+
+    # Ajuste por exceso/déficit de Power Plays esperados (media NHL = 3.4 PP por equipo)
+    pp_boost_l = float(np.clip((lam_pen2_vis - 3.4) * 0.055, -0.15, 0.25))
+    pp_boost_v = float(np.clip((lam_pen2_loc - 3.4) * 0.055, -0.15, 0.25))
+
+    lam_nhl_l = float(np.clip(((gf_nhl_l * gc_nhl_v) / media_nhl_global) + pp_boost_l, 1.15, 5.20))
+    lam_nhl_v = float(np.clip(((gf_nhl_v * gc_nhl_l) / media_nhl_global) + pp_boost_v, 1.05, 5.00))
+    tot_nhl_60 = lam_nhl_l + lam_nhl_v
+
+    # Matriz de Poisson de 60 minutos reglamentarios
+    mat_n = np.zeros((13, 13))
+    for i in range(13):
+        for j in range(13):
+            mat_n[i, j] = poisson.pmf(i, lam_nhl_l) * poisson.pmf(j, lam_nhl_v)
+
+    p_reg_l = float(np.sum(np.tril(mat_n, -1)))
+    p_emp = float(np.sum(np.diag(mat_n)))
+    p_reg_v = float(np.sum(np.triu(mat_n, 1)))
+
+    # Probabilidad de victoria en OT/SO ponderando fuerza del partido + historial real OT/SO de la temporada
+    share_ot_fuerza = lam_nhl_l / max(tot_nhl_60, 0.1)
+    ot_hist_diff = (st_l["ot_win_rate"] - st_v["ot_win_rate"]) * 0.25
+    p_ot_win_l = float(np.clip(share_ot_fuerza + ot_hist_diff, 0.32, 0.68))
+
+    p_ml_l = p_reg_l + (p_emp * p_ot_win_l)
+    p_ml_v = 1.0 - p_ml_l
+
+    # Ajuste Empty Net (+0.18 goles esperados cuando el partido llega cerrado al final y se saca al arquero)
+    prob_partido_cerrado = sum(float(mat_n[i, j]) for i in range(13) for j in range(13) if abs(i - j) in [1, 2])
+    bonus_empty_net = (0.24 * prob_partido_cerrado) if usar_empty_net else 0.0
+    tot_nhl_inc_ot = tot_nhl_60 + p_emp + bonus_empty_net
+
+    # Tiros al Arco (SOG) calibrados
+    sog_f_l = float(df_nhl_l["Tiros al Arco (SOG) Favor"].dropna().mean()) if ("Tiros al Arco (SOG) Favor" in df_nhl_l and not df_nhl_l["Tiros al Arco (SOG) Favor"].dropna().empty) else 29.5
+    sog_c_l = float(df_nhl_l["Tiros al Arco (SOG) Contra"].dropna().mean()) if ("Tiros al Arco (SOG) Contra" in df_nhl_l and not df_nhl_l["Tiros al Arco (SOG) Contra"].dropna().empty) else 28.5
+    sog_f_v = float(df_nhl_v["Tiros al Arco (SOG) Favor"].dropna().mean()) if ("Tiros al Arco (SOG) Favor" in df_nhl_v and not df_nhl_v["Tiros al Arco (SOG) Favor"].dropna().empty) else 28.0
+    sog_c_v = float(df_nhl_v["Tiros al Arco (SOG) Contra"].dropna().mean()) if ("Tiros al Arco (SOG) Contra" in df_nhl_v and not df_nhl_v["Tiros al Arco (SOG) Contra"].dropna().empty) else 30.0
+
+    sog_esp_loc = round(((sog_f_l + sog_c_v) / 2.0) * (0.75 + 0.25 * factor_bajas_real_nl) * (1.07 if b2b_nv else 1.0), 1)
+    sog_esp_vis = round(((sog_f_v + sog_c_l) / 2.0) * (0.75 + 0.25 * factor_bajas_real_nv) * (1.07 if b2b_nl else 1.0), 1)
+    sog_totales_esp = round(sog_esp_loc + sog_esp_vis, 1)
+
+    with st.sidebar.expander("🎯 Tiros (SOG Over) y Penalizaciones de 2 Minutos", expanded=True):
+        def_sog_tot = float(np.clip(int(sog_totales_esp) + 0.5, 35.5, 85.5))
+        linea_sog_tot = st.number_input("Línea Tiros al Arco Totales (Over)", 35.5, 85.5, def_sog_tot, 1.0)
+        c_ov_sog = st.number_input(f"Cuota Over {linea_sog_tot} Tiros", 1.01, 15.0, 1.87, 0.05)
+
+        def_sog_loc = float(np.clip(int(sog_esp_loc) + 0.5, 15.5, 50.5))
+        linea_sog_loc = st.number_input(f"Línea Tiros {nh_l} Local (Over)", 15.5, 50.5, def_sog_loc, 1.0)
+        c_ov_sog_l = st.number_input(f"Cuota Over {linea_sog_loc} Tiros {nh_l}", 1.01, 15.0, 1.85, 0.05)
+
+        def_sog_vis = float(np.clip(int(sog_esp_vis) + 0.5, 15.5, 50.5))
+        linea_sog_vis = st.number_input(f"Línea Tiros {nh_v} Visita (Over)", 15.5, 50.5, def_sog_vis, 1.0)
+        c_ov_sog_v = st.number_input(f"Cuota Over {linea_sog_vis} Tiros {nh_v}", 1.01, 15.0, 1.85, 0.05)
+
+        st.markdown("---")
+        st.markdown("**⏱️ Penalizaciones de 2 Minutos (Formato Betano 7+, 3+):**")
+        def_pen2_tot = int(np.clip(round(lam_pen2_tot), 3, 15))
+        linea_pen2_tot = st.number_input("Total Partido (ej. 7 para '7+', 8 para '8+')", 3, 15, def_pen2_tot, 1)
+        c_ov_pen2_tot = st.number_input(f"Cuota Partido {linea_pen2_tot}+ Penalizaciones 2'", 1.01, 15.0, 1.65, 0.05)
+
+        def_pen2_loc = int(np.clip(round(lam_pen2_loc), 1, 10))
+        linea_pen2_loc = st.number_input(f"{nh_l} (ej. 3 para '3+', 4 para '4+')", 1, 10, def_pen2_loc, 1)
+        c_ov_pen2_loc = st.number_input(f"Cuota {nh_l} {linea_pen2_loc}+ Penalizaciones 2'", 1.01, 15.0, 1.40, 0.05)
+
+        def_pen2_vis = int(np.clip(round(lam_pen2_vis), 1, 10))
+        linea_pen2_vis = st.number_input(f"{nh_v} (ej. 3 para '3+', 4 para '4+')", 1, 10, def_pen2_vis, 1)
+        c_ov_pen2_vis = st.number_input(f"Cuota {nh_v} {linea_pen2_vis}+ Penalizaciones 2'", 1.01, 15.0, 1.35, 0.05)
+
+    p_hc_nhl_l = 0.0
+    for i in range(13):
+        for j in range(13):
+            if i == j:
+                if (1.0 + handicap_nhl_loc) > 0:
+                    p_hc_nhl_l += float(mat_n[i, j]) * p_ot_win_l
+                if (-1.0 + handicap_nhl_loc) > 0:
+                    p_hc_nhl_l += float(mat_n[i, j]) * (1.0 - p_ot_win_l)
+            else:
+                # Si ventaja es de 1 gol, considerar posible gol Empty Net (+1 para el que va ganando)
+                diff_ij = i - j
+                if diff_ij == 1 and usar_empty_net:
+                    p_hc_nhl_l += float(mat_n[i, j]) * (0.72 * (1.0 if (1.0 + handicap_nhl_loc) > 0 else 0.0) + 0.28 * (1.0 if (2.0 + handicap_nhl_loc) > 0 else 0.0))
+                elif diff_ij == -1 and usar_empty_net:
+                    p_hc_nhl_l += float(mat_n[i, j]) * (0.72 * (1.0 if (-1.0 + handicap_nhl_loc) > 0 else 0.0) + 0.28 * (1.0 if (-2.0 + handicap_nhl_loc) > 0 else 0.0))
+                else:
+                    if (diff_ij + handicap_nhl_loc) > 0:
+                        p_hc_nhl_l += float(mat_n[i, j])
+    p_hc_nhl_l = float(np.clip(p_hc_nhl_l, 0.02, 0.98))
+    p_hc_nhl_v = 1.0 - p_hc_nhl_l
+
+    p_ov_nhl = float(1.0 - sum(poisson.pmf(k, tot_nhl_inc_ot) for k in range(int(linea_nhl) + 1)))
+    p_ov_sog_tot = float(1.0 - norm.cdf(linea_sog_tot, loc=sog_totales_esp, scale=7.0))
+    p_ov_sog_l = float(1.0 - norm.cdf(linea_sog_loc, loc=sog_esp_loc, scale=5.0))
+    p_ov_sog_v = float(1.0 - norm.cdf(linea_sog_vis, loc=sog_esp_vis, scale=5.0))
+
+    p_pen2_tot_mas = float(1.0 - sum(poisson.pmf(k, lam_pen2_tot) for k in range(int(linea_pen2_tot))))
+    p_pen2_loc_mas = float(1.0 - sum(poisson.pmf(k, lam_pen2_loc) for k in range(int(linea_pen2_loc))))
+    p_pen2_vis_mas = float(1.0 - sum(poisson.pmf(k, lam_pen2_vis) for k in range(int(linea_pen2_vis))))
+
+    alertas_nhl = []
+    if "Élite" not in portero_l and "Titular" not in portero_l:
+        alertas_nhl.append(f"🥅 {portero_l.split(' (')[0]} {nh_l}")
+    if "Élite" not in portero_v and "Titular" not in portero_v:
+        alertas_nhl.append(f"🥅 {portero_v.split(' (')[0]} {nh_v}")
+    if b2b_nl:
+        alertas_nhl.append(f"⚡ B2B {nh_l}")
+    if b2b_nv:
+        alertas_nhl.append(f"⚡ B2B {nh_v}")
+
+    renderizar_hero_card_deporte(
+        nh_l, nh_v, logo_nh_l, fb_nh_l, logo_nh_v, fb_nh_v,
+        "🏒 NHL PRO ENGINE • LOCAL VS. VISITA",
+        f"{lam_nhl_l:.2f}  —  {lam_nhl_v:.2f}",
+        f"Goles Inc. OT/EN: {tot_nhl_inc_ot:.2f} (60': {tot_nhl_60:.2f}) • Prob. Prórroga: {p_emp*100:.1f}% • SOG: {sog_totales_esp} • Pen 2': {lam_pen2_tot:.1f}",
+        p_ml_l, None, p_ml_v, pct_baja_nl, pct_baja_nv,
+        badge_extra=" | ".join(alertas_nhl),
+        sub_loc=f"🏠 LOCAL • {st_l['pts']} pts ({st_l['pj']} PJ) • Racha: {st_l['streak']}",
+        sub_vis=f"✈️ VISITA • {st_v['pts']} pts ({st_v['pj']} PJ) • Racha: {st_v['streak']}"
+    )
+
+    with st.expander(f"📋 TABLA DE AUDITORÍA NHL: Forma Casa/Gira, Tiros (SOG), Penalizaciones 2' y Prórroga ({nh_l} vs {nh_v})", expanded=False):
+        st.success(f"✅ Motor NHL Calibrado: Anclaje Bayesiano 65/35 + Rendimiento OT/SO ({nh_l}: {st_l['ot_win_rate']*100:.0f}% vs {nh_v}: {st_v['ot_win_rate']*100:.0f}%) + Ajuste Empty Net (+{bonus_empty_net:.2f} goles).")
+        st.markdown(f"**🏠 Últimos {len(df_nhl_l)} partidos de {nh_l} en CASA (Temp. Casa: {st_l['home_gf_pg']} GF / {st_l['home_ga_pg']} GC | SOG: {sog_f_l:.1f} | Pen 2': {pen2_prop_l:.1f}):**")
+        if not df_nhl_l.empty:
+            st.dataframe(df_nhl_l, use_container_width=True, hide_index=True)
+
+        st.markdown(f"**✈️ Últimos {len(df_nhl_v)} partidos de {nh_v} de VISITA (Temp. Gira: {st_v['road_gf_pg']} GF / {st_v['road_ga_pg']} GC | SOG: {sog_f_v:.1f} | Pen 2': {pen2_prop_v:.1f}):**")
+        if not df_nhl_v.empty:
+            st.dataframe(df_nhl_v, use_container_width=True, hide_index=True)
+
+    nk1, nk2, nk3, nk4 = st.columns(4)
+    nk1.metric("🏒 Goles Inc. OT / 60'", f"{tot_nhl_inc_ot:.2f} / {tot_nhl_60:.2f}", f"Vig Goles: {vig_gl_nhl}%")
+    nk2.metric("⚖️ Puck Line NHL", f"{nh_l} {handicap_nhl_loc:+.1f}: {p_hc_nhl_l*100:.1f}%", f"60' 1X2: {p_reg_l*100:.0f}%-{p_emp*100:.0f}%-{p_reg_v*100:.0f}%")
+    nk3.metric("🎯 Tiros al Arco (SOG)", f"{sog_totales_esp} tiros", f"{sog_esp_loc} L + {sog_esp_vis} V")
+    nk4.metric("⏱️ Penalizaciones 2' Esp.", f"{lam_pen2_tot:.1f} pen. 2'", f"{lam_pen2_loc:.1f} L + {lam_pen2_vis:.1f} V")
+
+    ntab1, ntab2, ntab3 = st.tabs(["🏆 1. ML, 60' (1X2), Puck Line y Goles (SRI 15%)", "🎯 2. Tiros (SOG Over) & Penalizaciones 2'", "🔴 3. Radar En Vivo"])
+    selecciones_nhl = []
+    with ntab1:
+        m_nhl = [
+            (f"Moneyline: Gana {nh_l} (Inc. Prórroga)", p_ml_l, c_nh_l, p_limp_ml_nhl[0]),
+            (f"Moneyline: Gana {nh_v} (Inc. Prórroga)", p_ml_v, c_nh_v, p_limp_ml_nhl[1]),
+            (f"Tiempo Reglamentario 60': Gana {nh_l} (1)", p_reg_l, c_reg_1, p_limp_60_nhl[0]),
+            (f"Tiempo Reglamentario 60': Empate (X)", p_emp, c_reg_x, p_limp_60_nhl[1]),
+            (f"Tiempo Reglamentario 60': Gana {nh_v} (2)", p_reg_v, c_reg_2, p_limp_60_nhl[2]),
+            (f"Hándicap / Puck Line: {nh_l} ({handicap_nhl_loc:+.1f})", p_hc_nhl_l, c_hc_nhl_l, p_limp_hc_nhl[0]),
+            (f"Hándicap / Puck Line: {nh_v} ({-handicap_nhl_loc:+.1f})", p_hc_nhl_v, c_hc_nhl_v, p_limp_hc_nhl[1]),
+            (f"Total: Más de {linea_nhl} Goles Inc. OT (Over)", p_ov_nhl, c_ov_nhl, p_limp_gl_nhl[0]),
+            (f"Total: Menos de {linea_nhl} Goles Inc. OT (Under)", 1.0 - p_ov_nhl, c_un_nhl, p_limp_gl_nhl[1])
+        ]
+        df_nh1 = construir_tabla_mercados_kelly(m_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+        selecciones_nhl.extend(renderizar_tabla_con_check_bitacora(df_nh1, "Mercado NHL", f"ed_nhl_t1_{nh_l}_{nh_v}"))
+
+    with ntab2:
+        m_sog_pen2 = [
+            (f"🎯 Más de {linea_sog_tot} Shots on Goal Totales (Over)", p_ov_sog_tot, c_ov_sog),
+            (f"🎯 {nh_l}: Más de {linea_sog_loc} Shots on Goal (Over)", p_ov_sog_l, c_ov_sog_l),
+            (f"🎯 {nh_v}: Más de {linea_sog_vis} Shots on Goal (Over)", p_ov_sog_v, c_ov_sog_v),
+            (f"⏱️ Total Partido: {linea_pen2_tot}+ Penalizaciones de 2 Minutos", p_pen2_tot_mas, c_ov_pen2_tot),
+            (f"⏱️ {nh_l}: {linea_pen2_loc}+ Penalizaciones de 2 Minutos", p_pen2_loc_mas, c_ov_pen2_loc),
+            (f"⏱️ {nh_v}: {linea_pen2_vis}+ Penalizaciones de 2 Minutos", p_pen2_vis_mas, c_ov_pen2_vis)
+        ]
+        df_nh2 = construir_tabla_mercados_kelly(m_sog_pen2, "Mercado Tiros (SOG) y Penalizaciones 2'", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+        selecciones_nhl.extend(renderizar_tabla_con_check_bitacora(df_nh2, "Mercado Tiros (SOG) y Penalizaciones 2'", f"ed_nhl_t2_{nh_l}_{nh_v}"))
+
+    with ntab3:
+        mostrar_cancha_calor(nh_l, nh_v, p_ml_l*100, p_ml_v*100, 1.1, 1.0, "nhl")
+
+    renderizar_validador_envio_bitacora(selecciones_nhl, "🏒 Hockey (NHL)", f"{nh_l} vs {nh_v}", banca_usuario, f"nhl_{nh_l}_{nh_v}", aplicar_impuesto_sri)
+
+
+# ==============================================================================
+# 3. MÓDULO TENIS (SUPERFICIE 2X + DESGASTE CALIBRADO + INDOOR/ALTURA + DE-VIG)
 # ==============================================================================
 elif deporte_activo.startswith("🎾"):
     st.sidebar.markdown("### 🎾 1. Circuito, Superficie y Tenistas")
@@ -3209,233 +3565,6 @@ elif deporte_activo.startswith("🎾"):
         mostrar_cancha_calor(jug_a, jug_b, hold_eff_a, hold_eff_b, 1.1, 1.0, estilo_cancha)
 
     renderizar_validador_envio_bitacora(selecciones_ten, "🎾 Tenis (ATP / WTA)", f"{jug_a} vs {jug_b}", banca_usuario, f"ten_{jug_a}_{jug_b}", aplicar_impuesto_sri)
-
-
-# ==============================================================================
-# 3. MÓDULO HOCKEY SOBRE HIELO (NHL - CALIBRADO BAYESIANO + PENALIZACIONES 2' + SRI)
-# ==============================================================================
-elif deporte_activo.startswith("🏒"):
-    st.sidebar.markdown("### 🏒 1. Equipos NHL")
-    mapa_nhl, mapa_logos_nhl = obtener_catalogo_equipos_nhl()
-    if not mapa_nhl:
-        st.error("No se pudo conectar con la API Oficial de la NHL (api-web.nhle.com).")
-        st.stop()
-
-    lista_nhl = sorted(list(mapa_nhl.keys()))
-    col_nhl1, col_nhl2 = st.sidebar.columns(2)
-    nh_l = col_nhl1.selectbox("🏠 Local (Home)", lista_nhl, index=0)
-    nh_v = col_nhl2.selectbox("✈️ Visita (Road)", lista_nhl, index=1 if len(lista_nhl) > 1 else 0)
-
-    logo_nh_l, fb_nh_l = buscar_logo_equipo(nh_l, mapa_logos_nhl, "#ff6b00")
-    logo_nh_v, fb_nh_v = buscar_logo_equipo(nh_v, mapa_logos_nhl, "#38bdf8")
-
-    st.sidebar.markdown("### 🥅 Porteros Confirmados (Goalies)")
-    g_col1, g_col2 = st.sidebar.columns(2)
-    portero_l = g_col1.selectbox(f"Arco {nh_l[:12]}", ["Titular (1.00x)", "Suplente (+10% GC)"])
-    portero_v = g_col2.selectbox(f"Arco {nh_v[:12]}", ["Titular (1.00x)", "Suplente (+10% GC)"])
-    mult_portero_l = 1.10 if "Suplente" in portero_l else 1.00
-    mult_portero_v = 1.10 if "Suplente" in portero_v else 1.00
-
-    usar_bayes_nhl = st.sidebar.checkbox("🛡️ Amortiguador Bayesiano NHL (< 6 PJ)", value=True)
-    mult_bajas_nl, mult_bajas_nv, pct_baja_nl, pct_baja_nv = renderizar_panel_bajas_y_factor("hockey", "nhl", nh_l, nh_v, f"nhl_{nh_l}_{nh_v}")
-
-    with st.spinner(f"Extrayendo goles, Tiros (SOG) y Penalizaciones de 2 Minutos de {nh_l} y {nh_v}..."):
-        df_nhl_l = extraer_ultimos_partidos_nhl_completo(mapa_nhl[nh_l], condicion="HOME", n_partidos=5)
-        df_nhl_v = extraer_ultimos_partidos_nhl_completo(mapa_nhl[nh_v], condicion="AWAY", n_partidos=5)
-
-    b2b_nl, msg_b2b_nl = detectar_fatiga_back_to_back(df_nhl_l, "Fecha")
-    b2b_nv, msg_b2b_nv = detectar_fatiga_back_to_back(df_nhl_v, "Fecha")
-    mult_b2b_of_l = 0.94 if b2b_nl else 1.00
-    mult_b2b_of_v = 0.94 if b2b_nv else 1.00
-
-    media_nhl_home, media_nhl_away, media_nhl_global = 3.18, 2.92, 3.05
-
-    gf_l_puro = float(df_nhl_l["Goles a Favor"].mean()) if not df_nhl_l.empty else media_nhl_home
-    gc_l_puro = float(df_nhl_l["Goles en Contra"].mean()) if not df_nhl_l.empty else media_nhl_away
-    gf_v_puro = float(df_nhl_v["Goles a Favor"].mean()) if not df_nhl_v.empty else media_nhl_away
-    gc_v_puro = float(df_nhl_v["Goles en Contra"].mean()) if not df_nhl_v.empty else media_nhl_home
-
-    pj_nhl_l, pj_nhl_v = len(df_nhl_l), len(df_nhl_v)
-    peso_nl = min(pj_nhl_l / 6.0, 1.0) if usar_bayes_nhl else 1.0
-    peso_nv = min(pj_nhl_v / 6.0, 1.0) if usar_bayes_nhl else 1.0
-
-    gf_nhl_l = (peso_nl * gf_l_puro) + ((1.0 - peso_nl) * media_nhl_home)
-    gc_nhl_l = (peso_nl * gc_l_puro) + ((1.0 - peso_nl) * media_nhl_away)
-    gf_nhl_v = (peso_nv * gf_v_puro) + ((1.0 - peso_nv) * media_nhl_away)
-    gc_nhl_v = (peso_nv * gc_v_puro) + ((1.0 - peso_nv) * media_nhl_home)
-
-    factor_bajas_real_nl = 1.0 - ((pct_baja_nl / 100.0) * 0.55)
-    factor_bajas_real_nv = 1.0 - ((pct_baja_nv / 100.0) * 0.55)
-
-    gf_nhl_l = gf_nhl_l * factor_bajas_real_nl * mult_b2b_of_l
-    gf_nhl_v = gf_nhl_v * factor_bajas_real_nv * mult_b2b_of_v
-    gc_nhl_l = gc_nhl_l * mult_portero_l
-    gc_nhl_v = gc_nhl_v * mult_portero_v
-
-    sog_f_l = float(df_nhl_l["Tiros al Arco (SOG) Favor"].dropna().mean()) if ("Tiros al Arco (SOG) Favor" in df_nhl_l and not df_nhl_l["Tiros al Arco (SOG) Favor"].dropna().empty) else 29.5
-    sog_c_l = float(df_nhl_l["Tiros al Arco (SOG) Contra"].dropna().mean()) if ("Tiros al Arco (SOG) Contra" in df_nhl_l and not df_nhl_l["Tiros al Arco (SOG) Contra"].dropna().empty) else 28.5
-    sog_f_v = float(df_nhl_v["Tiros al Arco (SOG) Favor"].dropna().mean()) if ("Tiros al Arco (SOG) Favor" in df_nhl_v and not df_nhl_v["Tiros al Arco (SOG) Favor"].dropna().empty) else 28.0
-    sog_c_v = float(df_nhl_v["Tiros al Arco (SOG) Contra"].dropna().mean()) if ("Tiros al Arco (SOG) Contra" in df_nhl_v and not df_nhl_v["Tiros al Arco (SOG) Contra"].dropna().empty) else 30.0
-
-    sog_esp_loc = round(((sog_f_l + sog_c_v) / 2.0) * (0.7 + 0.3 * factor_bajas_real_nl) * (1.05 if b2b_nv else 1.0), 1)
-    sog_esp_vis = round(((sog_f_v + sog_c_l) / 2.0) * (0.7 + 0.3 * factor_bajas_real_nv) * (1.05 if b2b_nl else 1.0), 1)
-    sog_totales_esp = round(sog_esp_loc + sog_esp_vis, 1)
-
-    p2_prop_l_s = df_nhl_l["Penalizaciones 2' Propias"].dropna() if "Penalizaciones 2' Propias" in df_nhl_l else pd.Series(dtype=float)
-    p2_riv_l_s = df_nhl_l["Penalizaciones 2' Rival"].dropna() if "Penalizaciones 2' Rival" in df_nhl_l else pd.Series(dtype=float)
-    p2_prop_v_s = df_nhl_v["Penalizaciones 2' Propias"].dropna() if "Penalizaciones 2' Propias" in df_nhl_v else pd.Series(dtype=float)
-    p2_riv_v_s = df_nhl_v["Penalizaciones 2' Rival"].dropna() if "Penalizaciones 2' Rival" in df_nhl_v else pd.Series(dtype=float)
-
-    pen2_prop_l = float(p2_prop_l_s.mean()) if not p2_prop_l_s.empty else 3.5
-    pen2_riv_l = float(p2_riv_l_s.mean()) if not p2_riv_l_s.empty else 3.5
-    pen2_prop_v = float(p2_prop_v_s.mean()) if not p2_prop_v_s.empty else 3.8
-    pen2_riv_v = float(p2_riv_v_s.mean()) if not p2_riv_v_s.empty else 3.5
-
-    lam_pen2_loc = round(max((pen2_prop_l + pen2_riv_v) / 2.0, 1.2), 2)
-    lam_pen2_vis = round(max((pen2_prop_v + pen2_riv_l) / 2.0, 1.2), 2)
-    lam_pen2_tot = round(lam_pen2_loc + lam_pen2_vis, 2)
-
-    lam_nhl_l = max((gf_nhl_l * gc_nhl_v) / media_nhl_global, 0.50)
-    lam_nhl_v = max((gf_nhl_v * gc_nhl_l) / media_nhl_global, 0.50)
-    tot_nhl = lam_nhl_l + lam_nhl_v
-    diff_goles_nhl = lam_nhl_l - lam_nhl_v
-
-    mat_n = np.zeros((13, 13))
-    for i in range(13):
-        for j in range(13):
-            mat_n[i, j] = poisson.pmf(i, lam_nhl_l) * poisson.pmf(j, lam_nhl_v)
-    p_reg_l = float(np.sum(np.tril(mat_n, -1)))
-    p_emp = float(np.sum(np.diag(mat_n)))
-    p_ml_l = p_reg_l + (p_emp * (lam_nhl_l / tot_nhl))
-    p_ml_v = 1.0 - p_ml_l
-
-    alertas_nhl = []
-    if "Suplente" in portero_l:
-        alertas_nhl.append(f"🥅 Suplente {nh_l}")
-    if "Suplente" in portero_v:
-        alertas_nhl.append(f"🥅 Suplente {nh_v}")
-    if b2b_nl:
-        alertas_nhl.append(f"⚡ B2B {nh_l}")
-    if b2b_nv:
-        alertas_nhl.append(f"⚡ B2B {nh_v}")
-
-    renderizar_hero_card_deporte(
-        nh_l, nh_v, logo_nh_l, fb_nh_l, logo_nh_v, fb_nh_v,
-        "🏒 NHL HOCKEY • LOCAL VS. VISITA",
-        f"{lam_nhl_l:.2f}  —  {lam_nhl_v:.2f}",
-        f"Goles Esp.: {tot_nhl:.2f} • SOG Esp.: {sog_totales_esp} • Penalizaciones 2' Esp.: {lam_pen2_tot:.1f} ({lam_pen2_loc:.1f} L + {lam_pen2_vis:.1f} V)",
-        p_ml_l, None, p_ml_v, pct_baja_nl, pct_baja_nv,
-        badge_extra=" | ".join(alertas_nhl)
-    )
-
-    with st.expander(f"📋 TABLA DE AUDITORÍA NHL: Goles, Tiros (SOG) y Penalizaciones de 2 Minutos Reales ({nh_l} vs {nh_v})", expanded=False):
-        st.success("✅ Penalizaciones filtradas estrictamente a infracciones menores de **2 minutos (`duration == 2`)** desde el reporte oficial de la NHL.")
-        st.markdown(f"**🏠 Últimos {len(df_nhl_l)} partidos de {nh_l} en CASA (Prom. SOG: {sog_f_l:.1f} | Prom. Penalizaciones 2': {pen2_prop_l:.1f} propias / {pen2_riv_l:.1f} rival):**")
-        if not df_nhl_l.empty:
-            st.dataframe(df_nhl_l, use_container_width=True, hide_index=True)
-
-        st.markdown(f"**✈️ Últimos {len(df_nhl_v)} partidos de {nh_v} de VISITA (Prom. SOG: {sog_f_v:.1f} | Prom. Penalizaciones 2': {pen2_prop_v:.1f} propias / {pen2_riv_v:.1f} rival):**")
-        if not df_nhl_v.empty:
-            st.dataframe(df_nhl_v, use_container_width=True, hide_index=True)
-
-    st.sidebar.markdown("---")
-    st.sidebar.markdown("### 🟠 2. Cuotas Betano NHL (ML, Hándicap & Goles)")
-    c_nh_l = st.sidebar.number_input(f"Moneyline {nh_l} (Inc. OT)", 1.01, 20.0, round(1/max(p_ml_l*1.05, 0.05), 2), 0.05)
-    c_nh_v = st.sidebar.number_input(f"Moneyline {nh_v} (Inc. OT)", 1.01, 20.0, round(1/max(p_ml_v*1.05, 0.05), 2), 0.05)
-
-    handicap_nhl_loc = st.sidebar.number_input(f"Hándicap / Puck Line {nh_l} (ej. -1.5, +1.5, -2.5)", -6.5, 6.5, -1.5 if diff_goles_nhl > 0.35 else 1.5, 0.5)
-    c_hc_nhl_l = st.sidebar.number_input(f"Cuota {nh_l} ({handicap_nhl_loc:+.1f})", 1.01, 15.0, 2.25 if handicap_nhl_loc < 0 else 1.65, 0.05)
-    c_hc_nhl_v = st.sidebar.number_input(f"Cuota {nh_v} ({-handicap_nhl_loc:+.1f})", 1.01, 15.0, 1.65 if handicap_nhl_loc < 0 else 2.25, 0.05)
-
-    linea_nhl = st.sidebar.selectbox("Línea Goles Totales NHL", [5.5, 6.0, 6.5], index=2)
-    c_ov_nhl = st.sidebar.number_input(f"Cuota Over {linea_nhl} Goles", 1.01, 15.0, 1.88, 0.05)
-    c_un_nhl = st.sidebar.number_input(f"Cuota Under {linea_nhl} Goles", 1.01, 15.0, 1.92, 0.05)
-
-    with st.sidebar.expander("🎯 Tiros (Solo Over) y Penalizaciones de 2 Minutos", expanded=True):
-        def_sog_tot = float(np.clip(int(sog_totales_esp) + 0.5, 35.5, 85.5))
-        linea_sog_tot = st.number_input("Línea Tiros al Arco Totales (Over)", 35.5, 85.5, def_sog_tot, 1.0)
-        c_ov_sog = st.number_input(f"Cuota Over {linea_sog_tot} Tiros", 1.01, 15.0, 1.87, 0.05)
-
-        def_sog_loc = float(np.clip(int(sog_esp_loc) + 0.5, 15.5, 50.5))
-        linea_sog_loc = st.number_input(f"Línea Tiros {nh_l} Local (Over)", 15.5, 50.5, def_sog_loc, 1.0)
-        c_ov_sog_l = st.number_input(f"Cuota Over {linea_sog_loc} Tiros {nh_l}", 1.01, 15.0, 1.85, 0.05)
-
-        st.markdown("---")
-        st.markdown("**⏱️ Penalizaciones de 2 Minutos (Formato Betano 7+, 3+):**")
-        def_pen2_tot = int(np.clip(round(lam_pen2_tot), 3, 15))
-        linea_pen2_tot = st.number_input("Total Partido (ej. 7 para '7+', 8 para '8+')", 3, 15, def_pen2_tot, 1)
-        c_ov_pen2_tot = st.number_input(f"Cuota Partido {linea_pen2_tot}+ Penalizaciones 2'", 1.01, 15.0, 1.65, 0.05)
-
-        def_pen2_loc = int(np.clip(round(lam_pen2_loc), 1, 10))
-        linea_pen2_loc = st.number_input(f"{nh_l} (ej. 3 para '3+', 4 para '4+')", 1, 10, def_pen2_loc, 1)
-        c_ov_pen2_loc = st.number_input(f"Cuota {nh_l} {linea_pen2_loc}+ Penalizaciones 2'", 1.01, 15.0, 1.40, 0.05)
-
-        def_pen2_vis = int(np.clip(round(lam_pen2_vis), 1, 10))
-        linea_pen2_vis = st.number_input(f"{nh_v} (ej. 3 para '3+', 4 para '4+')", 1, 10, def_pen2_vis, 1)
-        c_ov_pen2_vis = st.number_input(f"Cuota {nh_v} {linea_pen2_vis}+ Penalizaciones 2'", 1.01, 15.0, 1.35, 0.05)
-
-    p_limp_ml_nhl, vig_ml_nhl = calcular_probabilidades_limpias_devig([c_nh_l, c_nh_v])
-    p_limp_hc_nhl, vig_hc_nhl = calcular_probabilidades_limpias_devig([c_hc_nhl_l, c_hc_nhl_v])
-    p_limp_gl_nhl, vig_gl_nhl = calcular_probabilidades_limpias_devig([c_ov_nhl, c_un_nhl])
-
-    p_hc_nhl_l = 0.0
-    for i in range(13):
-        for j in range(13):
-            if i == j:
-                p_ot_l = lam_nhl_l / max(tot_nhl, 0.1)
-                if (1.0 + handicap_nhl_loc) > 0:
-                    p_hc_nhl_l += float(mat_n[i, j]) * p_ot_l
-                if (-1.0 + handicap_nhl_loc) > 0:
-                    p_hc_nhl_l += float(mat_n[i, j]) * (1.0 - p_ot_l)
-            else:
-                if ((i - j) + handicap_nhl_loc) > 0:
-                    p_hc_nhl_l += float(mat_n[i, j])
-    p_hc_nhl_l = float(np.clip(p_hc_nhl_l, 0.02, 0.98))
-    p_hc_nhl_v = 1.0 - p_hc_nhl_l
-
-    p_ov_nhl = 1.0 - sum(poisson.pmf(k, tot_nhl) for k in range(int(linea_nhl) + 1))
-    p_ov_sog_tot = float(1.0 - norm.cdf(linea_sog_tot, loc=sog_totales_esp, scale=7.2))
-    p_ov_sog_l = float(1.0 - norm.cdf(linea_sog_loc, loc=sog_esp_loc, scale=5.1))
-
-    p_pen2_tot_mas = float(1.0 - sum(poisson.pmf(k, lam_pen2_tot) for k in range(int(linea_pen2_tot))))
-    p_pen2_loc_mas = float(1.0 - sum(poisson.pmf(k, lam_pen2_loc) for k in range(int(linea_pen2_loc))))
-    p_pen2_vis_mas = float(1.0 - sum(poisson.pmf(k, lam_pen2_vis) for k in range(int(linea_pen2_vis))))
-
-    nk1, nk2, nk3, nk4 = st.columns(4)
-    nk1.metric("🏒 Goles Esp. (60m)", f"{lam_nhl_l:.2f} - {lam_nhl_v:.2f}", f"Vig Goles: {vig_gl_nhl}%")
-    nk2.metric("⚖️ Hándicap NHL", f"{nh_l} {handicap_nhl_loc:+.1f}: {p_hc_nhl_l*100:.1f}%", f"Vig ML: {vig_ml_nhl}%")
-    nk3.metric("🎯 Tiros al Arco Esp.", f"{sog_totales_esp} tiros", f"{sog_esp_loc} L + {sog_esp_vis} V")
-    nk4.metric("⏱️ Penalizaciones 2' Esp.", f"{lam_pen2_tot:.1f} pen. 2'", f"{lam_pen2_loc:.1f} L + {lam_pen2_vis:.1f} V")
-
-    ntab1, ntab2, ntab3 = st.tabs(["🏆 1. Goles, ML y Hándicap (SRI 15%)", "🎯 2. Tiros (Over) & Penalizaciones 2'", "🔴 3. Radar En Vivo"])
-    selecciones_nhl = []
-    with ntab1:
-        m_nhl = [
-            (f"Moneyline: Gana {nh_l} (Inc. Prórroga)", p_ml_l, c_nh_l, p_limp_ml_nhl[0]),
-            (f"Moneyline: Gana {nh_v} (Inc. Prórroga)", p_ml_v, c_nh_v, p_limp_ml_nhl[1]),
-            (f"Hándicap / Puck Line: {nh_l} ({handicap_nhl_loc:+.1f})", p_hc_nhl_l, c_hc_nhl_l, p_limp_hc_nhl[0]),
-            (f"Hándicap / Puck Line: {nh_v} ({-handicap_nhl_loc:+.1f})", p_hc_nhl_v, c_hc_nhl_v, p_limp_hc_nhl[1]),
-            (f"Total: Más de {linea_nhl} Goles (Over)", p_ov_nhl, c_ov_nhl, p_limp_gl_nhl[0]),
-            (f"Total: Menos de {linea_nhl} Goles (Under)", 1.0 - p_ov_nhl, c_un_nhl, p_limp_gl_nhl[1])
-        ]
-        df_nh1 = construir_tabla_mercados_kelly(m_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-        selecciones_nhl.extend(renderizar_tabla_con_check_bitacora(df_nh1, "Mercado NHL", f"ed_nhl_t1_{nh_l}_{nh_v}"))
-
-    with ntab2:
-        m_sog_pen2 = [
-            (f"🎯 Más de {linea_sog_tot} Shots on Goal Totales (Over)", p_ov_sog_tot, c_ov_sog),
-            (f"🎯 {nh_l}: Más de {linea_sog_loc} Shots on Goal (Over)", p_ov_sog_l, c_ov_sog_l),
-            (f"⏱️ Total Partido: {linea_pen2_tot}+ Penalizaciones de 2 Minutos", p_pen2_tot_mas, c_ov_pen2_tot),
-            (f"⏱️ {nh_l}: {linea_pen2_loc}+ Penalizaciones de 2 Minutos", p_pen2_loc_mas, c_ov_pen2_loc),
-            (f"⏱️ {nh_v}: {linea_pen2_vis}+ Penalizaciones de 2 Minutos", p_pen2_vis_mas, c_ov_pen2_vis)
-        ]
-        df_nh2 = construir_tabla_mercados_kelly(m_sog_pen2, "Mercado Tiros (Over) y Penalizaciones 2'", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-        selecciones_nhl.extend(renderizar_tabla_con_check_bitacora(df_nh2, "Mercado Tiros (Over) y Penalizaciones 2'", f"ed_nhl_t2_{nh_l}_{nh_v}"))
-
-    with ntab3:
-        mostrar_cancha_calor(nh_l, nh_v, p_ml_l*100, p_ml_v*100, 1.1, 1.0, "nhl")
-
-    renderizar_validador_envio_bitacora(selecciones_nhl, "🏒 Hockey (NHL)", f"{nh_l} vs {nh_v}", banca_usuario, f"nhl_{nh_l}_{nh_v}", aplicar_impuesto_sri)
 
 
 # ==============================================================================
