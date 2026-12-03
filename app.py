@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 19.5 | 28 Competitions: + DFB-Pokal & Copa del Rey",
+    page_title="Pro Bet Analyzer 19.6 | SRI 15% Tax-Adjusted EV & 28 Competitions",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -343,14 +343,20 @@ button[data-baseweb="tab"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 19.5 <span style="color:#ff8c00;">| 28 COMPETITIONS: + DFB-POKAL & COPA DEL REY</span></h1>
-<p>DFB-Pokal & Copa del Rey con Telemetría Real + Respaldo de Liga • Gol 1T • Check Bitácora 1-Clic</p>
+<h1>🏆 PRO BET ANALYZER 19.6 <span style="color:#ff8c00;">| SRI 15% TAX-ADJUSTED EV & 28 LEAGUES</span></h1>
+<p>Cálculo Real Post-Impuesto SRI (15%) • DFB-Pokal & Copa del Rey • Gol 1T & Bitácora Google Sheets</p>
 </div>
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# MOTOR DE-VIG Y ANCLAJE AL MERCADO LIMPIO (MARKET PRIOR)
+# MOTOR DE-VIG, IMPUESTO SRI 15% Y ANCLAJE AL MERCADO LIMPIO (MARKET PRIOR)
 # ==============================================================================
+def calcular_cuota_neta_sri(cuota_bruta, aplicar_sri=True):
+    c_b = max(float(cuota_bruta), 1.01)
+    if not aplicar_sri:
+        return round(c_b, 3)
+    return round(1.0 + 0.85 * (c_b - 1.0), 3)
+
 def calcular_probabilidades_limpias_devig(cuotas_grupo):
     validas = [max(float(c), 1.01) for c in cuotas_grupo]
     inv_probs = [1.0 / c for c in validas]
@@ -495,7 +501,6 @@ def obtener_telemetria_partido_espn(league_code, event_id):
             if "redcards" in stats_map:
                 res[f"{pref}R"] = int(stats_map["redcards"])
 
-        # Extraer goles al descanso (1T) y árbitro desde el resumen oficial
         comp_sum = r.get("header", {}).get("competitions", [{}])[0]
         officials = comp_sum.get("officials", [])
         if officials:
@@ -605,14 +610,12 @@ def cargar_datos_uefa_clubes_espn(league_code):
 
 @st.cache_data(ttl=1800)
 def cargar_datos_copa_nacional_espn(league_code, ligas_respaldo_csv):
-    """Carga partidos reales de DFB-Pokal (ger.dfb_pokal) o Copa del Rey (esp.copa_del_rey) + respaldo de liga doméstica."""
     eventos_unicos = {}
     equipos_copa = set()
     hoy = datetime.utcnow()
     anio_temp = hoy.year if hoy.month >= 7 else hoy.year - 1
     fecha_inicio_copa = f"{anio_temp}-07-15"
 
-    # 1. Extraer resultados reales y boxscores de la Copa Nacional en ESPN
     try:
         url_t = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_code}/teams?limit=150"
         rt = requests.get(url_t, headers=HEADERS_HTTP, timeout=8).json()
@@ -660,7 +663,6 @@ def cargar_datos_copa_nacional_espn(league_code, ligas_respaldo_csv):
     except Exception:
         pass
 
-    # También consultar el scoreboard reciente para asegurar las últimas eliminatorias jugadas
     try:
         url_sb = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{league_code}/scoreboard?limit=100"
         rsb = requests.get(url_sb, headers=HEADERS_HTTP, timeout=6).json()
@@ -712,7 +714,6 @@ def cargar_datos_copa_nacional_espn(league_code, ligas_respaldo_csv):
 
     df_copa = pd.DataFrame(filas_copa)
 
-    # 2. Cargar ligas domésticas de respaldo (1ª + 2ª división) para enriquecer muestra estadística y tabla de fuerza
     dfs_liga_resp = []
     for url_csv_l in ligas_respaldo_csv:
         try:
@@ -937,7 +938,7 @@ def evaluar_clasico_y_friccion_h2h(eq_loc, eq_vis, df_csv, media_tarj_liga=4.0):
     return False, 1.00, "Rivalidad Estándar (1.00x)"
 
 # ==============================================================================
-# UTILIDADES CUANTITATIVAS: CRITERIO DE KELLY, DIXON-COLES, B2B Y ESCUDOS
+# UTILIDADES CUANTITATIVAS: CRITERIO DE KELLY (CON SRI 15%), DIXON-COLES Y ESCUDOS
 # ==============================================================================
 def detectar_fatiga_back_to_back(df_partidos, col_fecha="Fecha"):
     if df_partidos.empty or col_fecha not in df_partidos.columns:
@@ -953,11 +954,11 @@ def detectar_fatiga_back_to_back(df_partidos, col_fecha="Fecha"):
         pass
     return False, ""
 
-def calcular_kelly_stake(prob_real, cuota_betano, banca_actual, fraccion_kelly, min_prob_pct, min_edge_pct):
-    edge = (prob_real * cuota_betano) - 1.0
-    if (prob_real * 100.0) < min_prob_pct or (edge * 100.0) < min_edge_pct or cuota_betano <= 1.01:
+def calcular_kelly_stake(prob_real, cuota_efectiva, banca_actual, fraccion_kelly, min_prob_pct, min_edge_pct):
+    edge = (prob_real * cuota_efectiva) - 1.0
+    if (prob_real * 100.0) < min_prob_pct or (edge * 100.0) < min_edge_pct or cuota_efectiva <= 1.01:
         return 0.0, 0.0
-    b = cuota_betano - 1.0
+    b = cuota_efectiva - 1.0
     q = 1.0 - prob_real
     kelly_puro = max(((b * prob_real) - q) / b, 0.0)
     stake_pct = min(kelly_puro * fraccion_kelly * 100.0, 15.0)
@@ -1076,7 +1077,7 @@ def mostrar_cancha_calor(eq_loc, eq_vis, dom_loc, dom_vis, intensidad_loc, inten
     )
     components.html(html_code, height=255)
 
-def construir_tabla_mercados_kelly(lista_mercados, col_nombre, banca_act, frac_kelly, min_prob, min_edge):
+def construir_tabla_mercados_kelly(lista_mercados, col_nombre, banca_act, frac_kelly, min_prob, min_edge, aplicar_sri=True):
     filas = []
     for item in lista_mercados:
         if len(item) == 4:
@@ -1085,24 +1086,24 @@ def construir_tabla_mercados_kelly(lista_mercados, col_nombre, banca_act, frac_k
             m, p, c = item
             p_mkt_limpia = (1.0 / max(c, 1.01)) * 0.945
 
-        edge_pct = (p * c - 1.0) * 100.0
-        ventaja_devig_pct = (p - p_mkt_limpia) * 100.0
+        c_neta_sri = calcular_cuota_neta_sri(c, aplicar_sri)
+        prob_min_empate_pct = (1.0 / max(c_neta_sri, 1.01)) * 100.0
+        edge_pct = (p * c_neta_sri - 1.0) * 100.0
         prob_pct = p * 100.0
-        stake_pct, monto_usd = calcular_kelly_stake(p, c, banca_act, frac_kelly, min_prob, min_edge)
+        stake_pct, monto_usd = calcular_kelly_stake(p, c_neta_sri, banca_act, frac_kelly, min_prob, min_edge)
         if stake_pct > 0:
             veredicto = "✅ APOSTAR (+EV)"
-        elif edge_pct > 5.0:
+        elif edge_pct > 3.0:
             veredicto = "⚠️ Edge OK / Prob < Umbral"
         else:
             veredicto = "❌ Pasar"
         filas.append({
             col_nombre: m,
             "Prob. Real": round(prob_pct, 1),
-            "Mkt Limpio (%)": f"{p_mkt_limpia*100:.1f}%",
-            "Cuota Justa": f"{1/max(p, 0.01):.2f}",
+            "Prob. Mín. SRI": f"{prob_min_empate_pct:.1f}%",
             "Cuota Betano": f"{c:.2f}",
-            "Edge (%)": f"{edge_pct:+.2f}%",
-            "vs De-Vig": f"{ventaja_devig_pct:+.1f}%",
+            "Cuota Neta (-15%)" if aplicar_sri else "Cuota Efectiva": f"{c_neta_sri:.2f}",
+            "Edge Neto (%)": f"{edge_pct:+.2f}%",
             "Kelly (%)": f"{stake_pct:.2f}%",
             "Apostar ($)": f"${monto_usd:.2f}",
             "Veredicto": veredicto,
@@ -1150,7 +1151,7 @@ def renderizar_tabla_con_check_bitacora(df_mercados, col_nombre, editor_key):
             })
     return seleccionados
 
-def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, partido_nombre, banca_actual, key_suffix):
+def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, partido_nombre, banca_actual, key_suffix, aplicar_sri=True):
     """Panel de validación y confirmación en 1 clic con recarga inmediata de la bitácora."""
     if not selecciones_lista:
         st.caption("☑️ *Marca la casilla **`➕ Bitácora`** al final de cualquier fila recomendada para validar y enviarla directo a tu historial.*")
@@ -1169,6 +1170,7 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
     for s in selecciones_lista:
         cuota_comb *= max(float(s["cuota"]), 1.01)
     cuota_comb = round(cuota_comb, 2)
+    cuota_neta_tk = calcular_cuota_neta_sri(cuota_comb, aplicar_sri)
 
     stake_kelly_auto = max([float(s["stake_sug"]) for s in selecciones_lista])
     stake_default = stake_kelly_auto if stake_kelly_auto > 0 else round(max(banca_actual * 0.05, 1.0), 2)
@@ -1191,7 +1193,7 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
     fecha_auto = vc1.date_input("📅 Fecha Ticket", value=date.today(), key=f"val_f_{key_suffix}")
     stake_confirm = vc2.number_input("💵 Stake a Apostar ($)", min_value=0.10, max_value=100000.0, value=float(stake_default), step=0.50, key=f"val_stk_{key_suffix}")
     estado_init = vc3.selectbox("Estado Inicial", ["⏳ Pendiente", "✅ Ganada", "❌ Perdida"], key=f"val_est_{key_suffix}")
-    vc4.metric("🎟️ Cuota Total Ticket", f"{cuota_comb:.2f}", f"Retorno pot.: ${stake_confirm * cuota_comb:.2f}")
+    vc4.metric("🎟️ Cuota Bruta / Neta SRI", f"{cuota_comb:.2f} / {cuota_neta_tk:.2f}", f"Cobro neto pot.: ${stake_confirm * cuota_neta_tk:.2f}")
 
     if st.button(f"✅ Confirmar y Añadir a la Bitácora ({tipo_tk})", type="primary", key=f"btn_confirm_bit_{key_suffix}"):
         df_b_act = st.session_state["bitacora_apuestas"].copy()
@@ -1214,7 +1216,7 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
         c3 = selecciones_lista[2]["cuota"] if n_sel == 3 else np.nan
 
         if "✅" in estado_init:
-            ret_v = round(stake_confirm * cuota_comb, 2)
+            ret_v = round(stake_confirm * cuota_neta_tk, 2)
             net_v = round(ret_v - stake_confirm, 2)
         elif "❌" in estado_init:
             ret_v = 0.0
@@ -1383,7 +1385,6 @@ def obtener_claves_busqueda_equipo(nombre_eq):
     return palabras if palabras else [n_low]
 
 def buscar_partidos_equipo_flexible(df_base, nombre_eq, col_equipo="HomeTeam"):
-    """Busca los últimos partidos del equipo por coincidencia exacta o alias/subcadena (ideal para Copas Nacionales)."""
     if df_base.empty or col_equipo not in df_base.columns:
         return pd.DataFrame()
     exactos = df_base[df_base[col_equipo] == nombre_eq]
@@ -2095,15 +2096,20 @@ def calcular_perfil_superficie_real(df_partidos, rank_actual, circuito, nombre_t
     return stats_sup
 
 # ==============================================================================
-# BARRA LATERAL: GESTIÓN DE BANCA (KELLY) Y SELECTOR MAESTRO DE DEPORTE
+# BARRA LATERAL: GESTIÓN DE BANCA (KELLY + SRI 15%) Y SELECTOR DE DEPORTE
 # ==============================================================================
-st.sidebar.markdown("### 💰 Gestión de Banca (Criterio Kelly)")
-banca_usuario = st.sidebar.number_input("Banca Actual ($ USD)", min_value=1.0, max_value=1000000.0, value=100.0, step=10.0)
+st.sidebar.markdown("### 💰 Gestión de Banca (Kelly + SRI 15%)")
+banca_usuario = st.sidebar.number_input("Banca Actual ($ USD)", min_value=1.0, max_value=1000000.0, value=26.76, step=1.0)
+aplicar_impuesto_sri = st.sidebar.checkbox(
+    "🇪🇨 Impuesto SRI Ecuador (15% s/ ganancia)",
+    value=True,
+    help="Descuenta el 15% de impuesto sobre las ganancias para calcular el Edge Neto Real y evitar cuotas trampas (< 1.55) que pierden valor tras impuestos."
+)
 col_k1, col_k2 = st.sidebar.columns(2)
 kelly_opcion = col_k1.selectbox("Fracción Kelly", ["25% (Prudente)", "50% (Medio)", "15% (Conservador)"], index=0)
 fraccion_kelly_val = 0.25 if "25%" in kelly_opcion else (0.50 if "50%" in kelly_opcion else 0.15)
-min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 65.0, 1.0)
-min_edge_filtro = st.sidebar.slider("Edge Mínimo para Apostar (%)", 5.0, 25.0, 10.0, 1.0)
+min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 62.0, 1.0)
+min_edge_filtro = st.sidebar.slider("Edge Neto Mínimo para Apostar (%)", 5.0, 25.0, 8.0, 1.0)
 st.sidebar.markdown("---")
 
 st.sidebar.markdown("### 🎯 Selector Maestro de Deporte")
@@ -2130,8 +2136,8 @@ def renderizar_selector_pata_bitacora(num_pata, catalogo_entidades, es_obligator
     ent_a = c2.selectbox("Local / Jugador A (Escribe para buscar)", lista_ent, index=0, key=f"bit_enta_{num_pata}")
     ent_b = c3.selectbox("Visita / Jugador B (Escribe para buscar)", lista_ent, index=idx_b_def, key=f"bit_entb_{num_pata}")
     merc_sel = c4.selectbox("Mercado del Sistema", MERCADOS_SISTEMA[dep_sel], key=f"bit_merc_{num_pata}")
-    cuota_v = c5.number_input("Cuota", 1.01, 50.0, 1.80, 0.05, key=f"bit_cuo_{num_pata}")
-    cierre_v = c6.number_input("Cierre", 1.01, 50.0, 1.72, 0.05, key=f"bit_cie_{num_pata}")
+    cuota_v = c5.number_input("Cuota", 1.01, 50.0, 1.85, 0.05, key=f"bit_cuo_{num_pata}")
+    cierre_v = c6.number_input("Cierre", 1.01, 50.0, 1.75, 0.05, key=f"bit_cie_{num_pata}")
     partido_str = f"{ent_a} vs {ent_b}"
     return dep_sel, partido_str, merc_sel, cuota_v, cierre_v
 
@@ -2188,17 +2194,18 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({total_tickets_bit} t
         dep3, part3, merc3, cuota3_val, cierre3_val = "-", "-", "-", 1.0, 1.0
 
     cuota_total_ticket = round(cuota1_val * cuota2_val * cuota3_val, 2)
+    cuota_neta_manual = calcular_cuota_neta_sri(cuota_total_ticket, aplicar_impuesto_sri)
     cierre_total_ticket = round(cierre1_val * cierre2_val * cierre3_val, 2)
     clv_ticket = round(((cuota_total_ticket / max(cierre_total_ticket, 1.01)) - 1.0) * 100.0, 2)
 
     deps_usados = list(dict.fromkeys([d for d in [dep1, dep2, dep3] if d != "-"]))
     deporte_principal_str = deps_usados[0] if len(deps_usados) == 1 else "🔀 Mixto (" + " + ".join([d.split()[1] for d in deps_usados]) + ")"
 
-    st.caption(f"📊 **Resumen Previo:** Fecha: **`{fecha_ticket_reg}`** | Disciplina: **`{deporte_principal_str}`** | Cuota Total: **`{cuota_total_ticket:.2f}`** | CLV: **`{clv_ticket:+.2f}%`** | Ganancia Potencial: **`+${stake_reg * (cuota_total_ticket - 1.0):.2f}`**")
+    st.caption(f"📊 **Resumen Previo:** Fecha: **`{fecha_ticket_reg}`** | Cuota Bruta: **`{cuota_total_ticket:.2f}`** | Cuota Neta SRI: **`{cuota_neta_manual:.2f}`** | CLV: **`{clv_ticket:+.2f}%`** | Ganancia Neta Potencial: **`+${stake_reg * (cuota_neta_manual - 1.0):.2f}`**")
 
     if st.button("💾 Guardar Apuesta en Bitácora", type="primary"):
         if "✅" in estado_reg:
-            retorno_val = round(stake_reg * cuota_total_ticket, 2)
+            retorno_val = round(stake_reg * cuota_neta_manual, 2)
             neto_val = round(retorno_val - stake_reg, 2)
             co_val = 0.0
         elif "💰" in estado_reg:
@@ -2270,11 +2277,12 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({total_tickets_bit} t
                 idx_row = df_bit_act[df_bit_act["ID"] == id_target].index[0]
                 stk = float(df_bit_act.at[idx_row, "Stake ($)"])
                 cuo = float(df_bit_act.at[idx_row, "Cuota Total"])
+                cuo_neta_liq = calcular_cuota_neta_sri(cuo, aplicar_impuesto_sri)
                 df_bit_act.at[idx_row, "Estado"] = nuevo_estado_upd
                 if "✅" in nuevo_estado_upd:
                     df_bit_act.at[idx_row, "Monto Cash Out ($)"] = 0.0
-                    df_bit_act.at[idx_row, "Retorno ($)"] = round(stk * cuo, 2)
-                    df_bit_act.at[idx_row, "Beneficio Neto ($)"] = round((stk * cuo) - stk, 2)
+                    df_bit_act.at[idx_row, "Retorno ($)"] = round(stk * cuo_neta_liq, 2)
+                    df_bit_act.at[idx_row, "Beneficio Neto ($)"] = round((stk * cuo_neta_liq) - stk, 2)
                 elif "💰" in nuevo_estado_upd:
                     df_bit_act.at[idx_row, "Monto Cash Out ($)"] = round(monto_co_upd, 2)
                     df_bit_act.at[idx_row, "Retorno ($)"] = round(monto_co_upd, 2)
@@ -2824,7 +2832,7 @@ if deporte_activo.startswith("⚽"):
     renderizar_hero_card_deporte(
         eq_l, eq_v, logo_eq_l, fb_eq_l, logo_eq_v, fb_eq_v,
         liga_sel, f"{lam_loc:.2f}  —  {lam_vis:.2f}",
-        f"xG 1T: {lam_1t_total:.2f} ({prob_over05_1t*100:.1f}% Gol 1T) • Bayes 65/35: {'ON' if usar_amortiguador else 'OFF'} • Dixon-Coles: {'ON' if usar_dc else 'OFF'}",
+        f"xG 1T: {lam_1t_total:.2f} ({prob_over05_1t*100:.1f}% Gol 1T) • SRI 15%: {'ACTIVO' if aplicar_impuesto_sri else 'OFF'} • Dixon-Coles: {'ON' if usar_dc else 'OFF'}",
         prob_1, prob_x, prob_2, pct_baja_l, pct_baja_v,
         badge_extra=badge_hero,
         sub_loc=f"🏠 LOCAL • Puesto #{info_pos_l['pos']} ({info_pos_l['pts']} pts)",
@@ -2898,7 +2906,7 @@ if deporte_activo.startswith("⚽"):
     ])
     selecciones_fut = []
     with tab1:
-        st.caption(f"🔍 **Auditoría De-Vig Betano:** Vig 1X2: **`{vig_1x2}%`** | Vig Gol 1er Tiempo (0.5 1T): **`{vig_1t}%`** | Vig O/U 2.5: **`{vig_ou25}%`** | Vig BTTS: **`{vig_btts}%`**")
+        st.caption(f"🔍 **Auditoría De-Vig + SRI 15%:** Vig 1X2: **`{vig_1x2}%`** | Vig Gol 1T: **`{vig_1t}%`** | La columna **`Prob. Mín. SRI`** indica el % mínimo de acierto necesario para ganar tras pagar el 15% de impuesto.")
         m_g = [
             (f"Gana {eq_l} (1)", prob_1, cuota_1, p_limp_1x2[0]),
             ("Empate (X)", prob_x, cuota_x, p_limp_1x2[1]),
@@ -2910,7 +2918,7 @@ if deporte_activo.startswith("⚽"):
             ("Ambos Equipos Anotan - SÍ", prob_btts_si, cuota_btts_si, p_limp_btts[0]),
             ("Ambos Equipos Anotan - NO", prob_btts_no, cuota_btts_no, p_limp_btts[1])
         ]
-        df_t1 = construir_tabla_mercados_kelly(m_g, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_t1 = construir_tabla_mercados_kelly(m_g, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_fut.extend(renderizar_tabla_con_check_bitacora(df_t1, "Mercado", f"ed_fut_t1_{eq_l}_{eq_v}"))
 
     with tab2:
@@ -2933,7 +2941,7 @@ if deporte_activo.startswith("⚽"):
                 (f"🥅 Más de {linea_puerta} Tiros al Arco (Over)", p_ov_pue, cuota_over_pue),
                 (f"🥅 Menos de {linea_puerta} Tiros al Arco (Under)", 1.0 - p_ov_pue, 1.85)
             ]
-        df_t2 = construir_tabla_mercados_kelly(m_e, "Mercado Especial", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_t2 = construir_tabla_mercados_kelly(m_e, "Mercado Especial", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_fut.extend(renderizar_tabla_con_check_bitacora(df_t2, "Mercado Especial", f"ed_fut_t2_{eq_l}_{eq_v}"))
 
     with tab3:
@@ -2945,7 +2953,7 @@ if deporte_activo.startswith("⚽"):
                 (f"🟨 Más de {linea_tarjetas} Tarjetas Totales (Over)", p_ov_tarj, cuota_over_tarj, p_limp_tarj[0]),
                 (f"🟨 Menos de {linea_tarjetas} Tarjetas Totales (Under)", p_un_tarj, cuota_under_tarj, p_limp_tarj[1])
             ]
-            df_t3 = construir_tabla_mercados_kelly(m_tarj, "Mercado de Tarjetas", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+            df_t3 = construir_tabla_mercados_kelly(m_tarj, "Mercado de Tarjetas", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
             selecciones_fut.extend(renderizar_tabla_con_check_bitacora(df_t3, "Mercado de Tarjetas", f"ed_fut_t3_{eq_l}_{eq_v}"))
 
     with tab4:
@@ -2964,7 +2972,7 @@ if deporte_activo.startswith("⚽"):
         p_1_gol_mas = 1.0 - poisson.pmf(0, lam_rest)
         st.info(f"🔥 Probabilidad de +0.5 Goles Restantes: {p_1_gol_mas*100:.1f}% | Cuota Mínima Justa: {1/max(p_1_gol_mas, 0.01):.2f}")
 
-    renderizar_validador_envio_bitacora(selecciones_fut, "⚽ Fútbol", f"{eq_l} vs {eq_v}", banca_usuario, f"fut_{eq_l}_{eq_v}")
+    renderizar_validador_envio_bitacora(selecciones_fut, "⚽ Fútbol", f"{eq_l} vs {eq_v}", banca_usuario, f"fut_{eq_l}_{eq_v}", aplicar_impuesto_sri)
 
 
 # ==============================================================================
@@ -3183,7 +3191,7 @@ elif deporte_activo.startswith("🎾"):
     tk3.metric("📏 Total Juegos Esperados", f"{juegos_totales_esp} juegos", f"Vig Juegos: {vig_j_t}%")
     tk4.metric(f"🔥 Aces Esperados ({nombre_sup_corto})", f"{aces_totales_esp} aces", f"Vig Aces: {vig_ac_t}%")
 
-    tab1, tab2 = st.tabs(["🎯 1. Mercados Tenis y Aces (De-Vig)", "🔴 2. Radar En Vivo"])
+    tab1, tab2 = st.tabs(["🎯 1. Mercados Tenis y Aces (SRI 15%)", "🔴 2. Radar En Vivo"])
     selecciones_ten = []
     with tab1:
         m_t = [
@@ -3195,16 +3203,16 @@ elif deporte_activo.startswith("🎾"):
             (f"Total Aces ({nombre_sup_corto}): Más de {linea_aces_ten} Aces (Over)", p_over_aces, c_ov_aces, p_limp_ac_t[0]),
             (f"Total Aces ({nombre_sup_corto}): Menos de {linea_aces_ten} Aces (Under)", p_under_aces, c_un_aces, p_limp_ac_t[1])
         ]
-        df_ten_m = construir_tabla_mercados_kelly(m_t, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_ten_m = construir_tabla_mercados_kelly(m_t, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_ten.extend(renderizar_tabla_con_check_bitacora(df_ten_m, "Mercado", f"ed_ten_t1_{jug_a}_{jug_b}"))
     with tab2:
         mostrar_cancha_calor(jug_a, jug_b, hold_eff_a, hold_eff_b, 1.1, 1.0, estilo_cancha)
 
-    renderizar_validador_envio_bitacora(selecciones_ten, "🎾 Tenis (ATP / WTA)", f"{jug_a} vs {jug_b}", banca_usuario, f"ten_{jug_a}_{jug_b}")
+    renderizar_validador_envio_bitacora(selecciones_ten, "🎾 Tenis (ATP / WTA)", f"{jug_a} vs {jug_b}", banca_usuario, f"ten_{jug_a}_{jug_b}", aplicar_impuesto_sri)
 
 
 # ==============================================================================
-# 3. MÓDULO HOCKEY SOBRE HIELO (NHL - CALIBRADO BAYESIANO + PENALIZACIONES 2' + DE-VIG)
+# 3. MÓDULO HOCKEY SOBRE HIELO (NHL - CALIBRADO BAYESIANO + PENALIZACIONES 2' + SRI)
 # ==============================================================================
 elif deporte_activo.startswith("🏒"):
     st.sidebar.markdown("### 🏒 1. Equipos NHL")
@@ -3399,7 +3407,7 @@ elif deporte_activo.startswith("🏒"):
     nk3.metric("🎯 Tiros al Arco Esp.", f"{sog_totales_esp} tiros", f"{sog_esp_loc} L + {sog_esp_vis} V")
     nk4.metric("⏱️ Penalizaciones 2' Esp.", f"{lam_pen2_tot:.1f} pen. 2'", f"{lam_pen2_loc:.1f} L + {lam_pen2_vis:.1f} V")
 
-    ntab1, ntab2, ntab3 = st.tabs(["🏆 1. Goles, ML y Hándicap (De-Vig)", "🎯 2. Tiros (Over) & Penalizaciones 2'", "🔴 3. Radar En Vivo"])
+    ntab1, ntab2, ntab3 = st.tabs(["🏆 1. Goles, ML y Hándicap (SRI 15%)", "🎯 2. Tiros (Over) & Penalizaciones 2'", "🔴 3. Radar En Vivo"])
     selecciones_nhl = []
     with ntab1:
         m_nhl = [
@@ -3410,7 +3418,7 @@ elif deporte_activo.startswith("🏒"):
             (f"Total: Más de {linea_nhl} Goles (Over)", p_ov_nhl, c_ov_nhl, p_limp_gl_nhl[0]),
             (f"Total: Menos de {linea_nhl} Goles (Under)", 1.0 - p_ov_nhl, c_un_nhl, p_limp_gl_nhl[1])
         ]
-        df_nh1 = construir_tabla_mercados_kelly(m_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_nh1 = construir_tabla_mercados_kelly(m_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_nhl.extend(renderizar_tabla_con_check_bitacora(df_nh1, "Mercado NHL", f"ed_nhl_t1_{nh_l}_{nh_v}"))
 
     with ntab2:
@@ -3421,17 +3429,17 @@ elif deporte_activo.startswith("🏒"):
             (f"⏱️ {nh_l}: {linea_pen2_loc}+ Penalizaciones de 2 Minutos", p_pen2_loc_mas, c_ov_pen2_loc),
             (f"⏱️ {nh_v}: {linea_pen2_vis}+ Penalizaciones de 2 Minutos", p_pen2_vis_mas, c_ov_pen2_vis)
         ]
-        df_nh2 = construir_tabla_mercados_kelly(m_sog_pen2, "Mercado Tiros (Over) y Penalizaciones 2'", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_nh2 = construir_tabla_mercados_kelly(m_sog_pen2, "Mercado Tiros (Over) y Penalizaciones 2'", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_nhl.extend(renderizar_tabla_con_check_bitacora(df_nh2, "Mercado Tiros (Over) y Penalizaciones 2'", f"ed_nhl_t2_{nh_l}_{nh_v}"))
 
     with ntab3:
         mostrar_cancha_calor(nh_l, nh_v, p_ml_l*100, p_ml_v*100, 1.1, 1.0, "nhl")
 
-    renderizar_validador_envio_bitacora(selecciones_nhl, "🏒 Hockey (NHL)", f"{nh_l} vs {nh_v}", banca_usuario, f"nhl_{nh_l}_{nh_v}")
+    renderizar_validador_envio_bitacora(selecciones_nhl, "🏒 Hockey (NHL)", f"{nh_l} vs {nh_v}", banca_usuario, f"nhl_{nh_l}_{nh_v}", aplicar_impuesto_sri)
 
 
 # ==============================================================================
-# 4. MÓDULO BALONCESTO (NBA - CALIBRADO BAJAS EN PUNTOS REALES + DE-VIG)
+# 4. MÓDULO BALONCESTO (NBA - CALIBRADO BAJAS EN PUNTOS REALES + SRI 15%)
 # ==============================================================================
 elif deporte_activo.startswith("🏀"):
     st.sidebar.markdown("### 🏀 1. Equipos NBA")
@@ -3537,7 +3545,7 @@ elif deporte_activo.startswith("🏀"):
     nk3.metric("⚖️ Hándicap (Spread)", f"{nb_l} {spread_linea_nba:+.1f}: {p_sp_nba_l*100:.1f}%", f"Vig Spread: {vig_sp_nba}%")
     nk4.metric("📈 Prob. Over / Under", f"{p_ov_nba*100:.1f}% Over {linea_nba}", f"Vig Total: {vig_tot_nba}%")
 
-    btab1, btab2 = st.tabs(["🎯 1. Mercados NBA (De-Vig, Spread & Puntos)", "🔴 2. Radar En Vivo"])
+    btab1, btab2 = st.tabs(["🎯 1. Mercados NBA (SRI 15%, Spread & Puntos)", "🔴 2. Radar En Vivo"])
     selecciones_nba = []
     with btab1:
         m_nba = [
@@ -3548,16 +3556,16 @@ elif deporte_activo.startswith("🏀"):
             (f"Total: Más de {linea_nba} Puntos (Over)", p_ov_nba, c_ov_nba, p_limp_tot_nba[0]),
             (f"Total: Menos de {linea_nba} Puntos (Under)", 1.0 - p_ov_nba, c_un_nba, p_limp_tot_nba[1])
         ]
-        df_nba_m = construir_tabla_mercados_kelly(m_nba, "Mercado NBA", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_nba_m = construir_tabla_mercados_kelly(m_nba, "Mercado NBA", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_nba.extend(renderizar_tabla_con_check_bitacora(df_nba_m, "Mercado NBA", f"ed_nba_t1_{nb_l}_{nb_v}"))
     with btab2:
         mostrar_cancha_calor(nb_l, nb_v, p_ml_l*100, p_ml_v*100, 1.1, 1.0, "nba")
 
-    renderizar_validador_envio_bitacora(selecciones_nba, "🏀 Basketball (NBA)", f"{nb_l} vs {nb_v}", banca_usuario, f"nba_{nb_l}_{nb_v}")
+    renderizar_validador_envio_bitacora(selecciones_nba, "🏀 Basketball (NBA)", f"{nb_l} vs {nb_v}", banca_usuario, f"nba_{nb_l}_{nb_v}", aplicar_impuesto_sri)
 
 
 # ==============================================================================
-# 5. MÓDULO FÚTBOL AMERICANO (NFL - CALIBRACIÓN PUNTOS BAJAS + CLIMA + DE-VIG)
+# 5. MÓDULO FÚTBOL AMERICANO (NFL - CALIBRACIÓN PUNTOS BAJAS + CLIMA + SRI 15%)
 # ==============================================================================
 elif deporte_activo.startswith("🏈"):
     st.sidebar.markdown("### 🏈 1. Equipos NFL")
@@ -3664,7 +3672,7 @@ elif deporte_activo.startswith("🏈"):
     fk3.metric("⚖️ Hándicap (Spread)", f"{nf_l} {spread_linea_nfl:+.1f}: {p_sp_nfl_l*100:.1f}%", f"Vig Spread: {vig_sp_nfl}%")
     fk4.metric("📈 Prob. Over / Under", f"{p_ov_nfl*100:.1f}% Over {linea_nfl}", f"Vig Total: {vig_tot_nfl}%")
 
-    ftab1, ftab2 = st.tabs(["🎯 1. Mercados NFL (De-Vig, Spread & Puntos)", "🔴 2. Radar En Vivo (In-Play)"])
+    ftab1, ftab2 = st.tabs(["🎯 1. Mercados NFL (SRI 15%, Spread & Puntos)", "🔴 2. Radar En Vivo (In-Play)"])
     selecciones_nfl = []
     with ftab1:
         m_nfl = [
@@ -3675,16 +3683,16 @@ elif deporte_activo.startswith("🏈"):
             (f"Total: Más de {linea_nfl} Puntos (Over)", p_ov_nfl, c_ov_nfl, p_limp_tot_nfl[0]),
             (f"Total: Menos de {linea_nfl} Puntos (Under)", 1.0 - p_ov_nfl, c_un_nfl, p_limp_tot_nfl[1])
         ]
-        df_nfl_m = construir_tabla_mercados_kelly(m_nfl, "Mercado NFL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_nfl_m = construir_tabla_mercados_kelly(m_nfl, "Mercado NFL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_nfl.extend(renderizar_tabla_con_check_bitacora(df_nfl_m, "Mercado NFL", f"ed_nfl_t1_{nf_l}_{nf_v}"))
     with ftab2:
         mostrar_cancha_calor(nf_l, nf_v, p_ml_l*100, p_ml_v*100, 1.1, 1.0, "nfl")
 
-    renderizar_validador_envio_bitacora(selecciones_nfl, "🏈 Fútbol Americano (NFL)", f"{nf_l} vs {nf_v}", banca_usuario, f"nfl_{nf_l}_{nf_v}")
+    renderizar_validador_envio_bitacora(selecciones_nfl, "🏈 Fútbol Americano (NFL)", f"{nf_l} vs {nf_v}", banca_usuario, f"nfl_{nf_l}_{nf_v}", aplicar_impuesto_sri)
 
 
 # ==============================================================================
-# 6. MÓDULO BÉISBOL (MLB - CALIBRADO BAYESIANO + BAJAS AMORTIGUADAS + DE-VIG)
+# 6. MÓDULO BÉISBOL (MLB - CALIBRADO BAYESIANO + BAJAS AMORTIGUADAS + SRI 15%)
 # ==============================================================================
 else:
     sport_p, league_c, nom_dep, sigma_m, cancha_k = "baseball", "mlb", "MLB Béisbol", 3.5, "mlb"
@@ -3768,7 +3776,7 @@ else:
     uk2.metric("🏆 Prob. Moneyline", f"{p_ml_l*100:.1f}% vs {p_ml_v*100:.1f}%", f"Vig ML: {vig_ml_mlb}%")
     uk3.metric("📈 Prob. Over Línea", f"{p_ov_u*100:.1f}%", f"Vig Total: {vig_tot_mlb}%")
 
-    utab1, utab2 = st.tabs(["🎯 1. Mercados Betano (De-Vig)", "🔴 2. Radar En Vivo (In-Play)"])
+    utab1, utab2 = st.tabs(["🎯 1. Mercados Betano (SRI 15%)", "🔴 2. Radar En Vivo (In-Play)"])
     selecciones_mlb = []
     with utab1:
         m_u = [
@@ -3777,9 +3785,9 @@ else:
             (f"Total: Más de {linea_u} (Over)", p_ov_u, c_ov_u, p_limp_tot_mlb[0]),
             (f"Total: Menos de {linea_u} (Under)", 1.0 - p_ov_u, c_un_u, p_limp_tot_mlb[1])
         ]
-        df_usa_m = construir_tabla_mercados_kelly(m_u, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro)
+        df_usa_m = construir_tabla_mercados_kelly(m_u, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_mlb.extend(renderizar_tabla_con_check_bitacora(df_usa_m, "Mercado", f"ed_mlb_t1_{u_l}_{u_v}"))
     with utab2:
         mostrar_cancha_calor(u_l, u_v, p_ml_l*100, p_ml_v*100, 1.1, 1.0, cancha_k)
 
-    renderizar_validador_envio_bitacora(selecciones_mlb, "⚾ Béisbol (MLB)", f"{u_l} vs {u_v}", banca_usuario, f"mlb_{u_l}_{u_v}")
+    renderizar_validador_envio_bitacora(selecciones_mlb, "⚾ Béisbol (MLB)", f"{u_l} vs {u_v}", banca_usuario, f"mlb_{u_l}_{u_v}", aplicar_impuesto_sri)
