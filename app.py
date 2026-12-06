@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 19.8 | Offensive vs. Conceded Goals & Corners Engine",
+    page_title="Pro Bet Analyzer 19.9 | Full Offensive vs. Conceded Telemetry",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -343,8 +343,8 @@ button[data-baseweb="tab"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 19.8 <span style="color:#ff8c00;">| GOALS & CORNERS CONCEDED ENGINE</span></h1>
-<p>Cruce Ofensivo vs. Concedido en Goles y Córners • Team Totals • SRI 15% Tax-Adjusted EV • Bitácora Cloud</p>
+<h1>🏆 PRO BET ANALYZER 19.9 <span style="color:#ff8c00;">| FULL CONCEDED TELEMETRY (GOALS, SHOTS & CORNERS)</span></h1>
+<p>Cruce Ofensivo vs. Concedido en Goles, Remates Totales, Remates al Arco y Córners • SRI 15% EV • Bitácora Cloud</p>
 </div>
 """, unsafe_allow_html=True)
 
@@ -414,6 +414,8 @@ MERCADOS_SISTEMA = {
         "Tiros Totales (Under)",
         "Tiros al Arco / Puerta (Over)",
         "Tiros al Arco / Puerta (Under)",
+        "Tiros al Arco Equipo Local (Over)",
+        "Tiros al Arco Equipo Visita (Over)",
         "Córners Partido Completo FT (Over)",
         "Córners Partido Completo FT (Under)",
         "Córners 1er Tiempo 1T (Over)",
@@ -2174,7 +2176,7 @@ st.sidebar.markdown("---")
 
 st.sidebar.markdown("### 🎯 Selector Maestro de Deporte")
 opciones_deportes = [
-    "⚽ Fútbol (28 Torneos: Goles/Córners Concedidos + Team Totals)",
+    "⚽ Fútbol (28 Torneos: Goles, Tiros y Córners Concedidos)",
     "🏒 Hockey sobre Hielo (NHL Pro Engine - Bayes 65/35 + Goalies + PP/PK)",
     "🎾 Tenis (ATP / WTA Superficie 2x, Aces + De-Vig)",
     "🏀 Basketball (NBA - Local/Visita, B2B + Spread + De-Vig)",
@@ -2458,7 +2460,7 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE DE APUESTAS ({total_tickets_bit} t
         st.download_button("📥 Descargar Respaldo Bitácora en CSV / Excel", data=csv_export, file_name="bitacora_pro_bet_analyzer.csv", mime="text/csv")
 
 # ==============================================================================
-# 1. MÓDULO FÚTBOL (28 COMPETICIONES: GOLES/CÓRNERS CONCEDIDOS + TEAM TOTALS)
+# 1. MÓDULO FÚTBOL (28 COMPETICIONES: GOLES, TIROS Y CÓRNERS CONCEDIDOS + TEAM TOTALS)
 # ==============================================================================
 if deporte_activo.startswith("⚽"):
     st.sidebar.markdown("### 🏆 1. Competición y Equipos")
@@ -2690,12 +2692,20 @@ if deporte_activo.startswith("⚽"):
         if not modo_liga_secundaria:
             linea_remates = st.number_input("Línea Tiros Totales", 10.5, 40.5, 24.5, 1.0)
             cuota_over_rem = st.number_input("Cuota Over Tiros", 1.01, 15.0, 1.85, 0.05)
-            linea_puerta = st.number_input("Línea Tiros al Arco", 3.5, 20.5, 8.5, 1.0)
+            linea_puerta = st.number_input("Línea Tiros al Arco (Partido)", 3.5, 20.5, 8.5, 1.0)
             cuota_over_pue = st.number_input("Cuota Over al Arco", 1.01, 15.0, 1.85, 0.05)
+            c_sot_eq1, c_sot_eq2 = st.columns(2)
+            linea_sot_loc = c_sot_eq1.number_input(f"Arco {eq_l[:10]}", 1.5, 12.5, 4.5, 1.0)
+            cuota_sot_loc = c_sot_eq2.number_input("Cuota Arco Loc", 1.01, 15.0, 1.85, 0.05)
+            c_sot_eq3, c_sot_eq4 = st.columns(2)
+            linea_sot_vis = c_sot_eq3.number_input(f"Arco {eq_v[:10]}", 1.5, 10.5, 3.5, 1.0)
+            cuota_sot_vis = c_sot_eq4.number_input("Cuota Arco Vis", 1.01, 15.0, 1.90, 0.05)
             st.markdown("---")
         else:
             linea_remates, cuota_over_rem = 24.5, 1.85
             linea_puerta, cuota_over_pue = 8.5, 1.85
+            linea_sot_loc, cuota_sot_loc = 4.5, 1.85
+            linea_sot_vis, cuota_sot_vis = 3.5, 1.90
 
         linea_corners = st.number_input("Línea Córners Totales (FT)", 4.5, 20.5, 8.5, 1.0)
         cuota_over_cor = st.number_input("Cuota Over Córners FT", 1.01, 15.0, 1.85, 0.05)
@@ -2721,7 +2731,7 @@ if deporte_activo.startswith("⚽"):
     p_l = buscar_partidos_equipo_flexible(df_csv, eq_l, "HomeTeam")
     p_v = buscar_partidos_equipo_flexible(df_csv, eq_v, "AwayTeam")
 
-    tiene_tiros_csv = ('HS' in df_csv.columns and not p_l.empty and not p_v.empty and not p_l['HS'].dropna().empty and not p_v['AS'].dropna().empty)
+    tiene_tiros_csv = ('HS' in df_csv.columns and 'AS' in df_csv.columns and not p_l.empty and not p_v.empty and not p_l['HS'].dropna().empty and not p_v['AS'].dropna().empty)
     tiene_corners_csv = ('HC' in df_csv.columns and 'AC' in df_csv.columns and not p_l.empty and not p_v.empty and not p_l['HC'].dropna().empty and not p_v['AC'].dropna().empty)
     tiene_tarjetas_csv = ('HY' in df_csv.columns and not p_l.empty and not p_v.empty and not p_l['HY'].dropna().empty and not p_v['AY'].dropna().empty)
     tiene_ht_csv = ('HTHG' in df_csv.columns and 'HTAG' in df_csv.columns and not df_csv['HTHG'].dropna().empty)
@@ -2783,7 +2793,7 @@ if deporte_activo.startswith("⚽"):
         gf_v_puro = float(np.average(p_v['xG_F_ef'], weights=w_rec_v)) if not p_v.empty else xg_mkt_v
         gc_v_puro = float(np.average(p_v['xG_C_ef'], weights=w_rec_v)) if not p_v.empty else xg_mkt_l
 
-    # Promedios reales crudos de Goles Anotados y Goles Recibidos para diagnóstico explícito
+    # Promedios reales crudos de Goles Anotados y Goles Recibidos
     goles_favor_real_l = float(p_l['FTHG'].mean()) if not p_l.empty else media_gf_liga_home
     goles_contra_real_l = float(p_l['FTAG'].mean()) if not p_l.empty else media_gc_liga_home
     goles_favor_real_v = float(p_v['FTAG'].mean()) if not p_v.empty else media_gf_liga_away
@@ -2862,13 +2872,52 @@ if deporte_activo.startswith("⚽"):
     ratio_mkt_l = float(np.clip(xg_mkt_l / max(media_gf_liga_home, 0.5), 0.65, 1.35))
     ratio_mkt_v = float(np.clip(xg_mkt_v / max(media_gf_liga_away, 0.5), 0.65, 1.35))
 
-    sh_l_puro = float(np.average(p_l['HS'].fillna(media_hs_liga), weights=w_rec_l)) if tiene_tiros_csv else round(9.5 + gf_l * 2.4, 1)
-    sh_v_puro = float(np.average(p_v['AS'].fillna(media_as_liga), weights=w_rec_v)) if tiene_tiros_csv else round(8.5 + gf_v * 2.3, 1)
+    # CRUCE REAL DE REMATES TOTALES Y REMATES AL ARCO (GENERADOS vs. CONCEDIDOS / RECIBIDOS)
+    if tiene_tiros_csv:
+        sh_favor_real_l = float(p_l['HS'].dropna().mean())
+        sh_contra_real_l = float(p_l['AS'].dropna().mean())
+        sh_favor_real_v = float(p_v['AS'].dropna().mean())
+        sh_contra_real_v = float(p_v['HS'].dropna().mean())
+
+        sot_favor_real_l = float(p_l['HST'].dropna().mean())
+        sot_contra_real_l = float(p_l['AST'].dropna().mean())
+        sot_favor_real_v = float(p_v['AST'].dropna().mean())
+        sot_contra_real_v = float(p_v['HST'].dropna().mean())
+
+        sh_l_fav_w = float(np.average(p_l['HS'].fillna(media_hs_liga), weights=w_rec_l))
+        sh_l_con_w = float(np.average(p_l['AS'].fillna(media_as_liga), weights=w_rec_l))
+        sh_v_fav_w = float(np.average(p_v['AS'].fillna(media_as_liga), weights=w_rec_v))
+        sh_v_con_w = float(np.average(p_v['HS'].fillna(media_hs_liga), weights=w_rec_v))
+
+        sot_l_fav_w = float(np.average(p_l['HST'].fillna(media_hst_liga), weights=w_rec_l))
+        sot_l_con_w = float(np.average(p_l['AST'].fillna(media_ast_liga), weights=w_rec_l))
+        sot_v_fav_w = float(np.average(p_v['AST'].fillna(media_ast_liga), weights=w_rec_v))
+        sot_v_con_w = float(np.average(p_v['HST'].fillna(media_hst_liga), weights=w_rec_v))
+
+        # 55% capacidad de remate propia + 45% remates que concede el rival
+        sh_l_puro = (0.55 * sh_l_fav_w) + (0.45 * sh_v_con_w)
+        sh_v_puro = (0.55 * sh_v_fav_w) + (0.45 * sh_l_con_w)
+        sot_l_puro = (0.55 * sot_l_fav_w) + (0.45 * sot_v_con_w)
+        sot_v_puro = (0.55 * sot_v_fav_w) + (0.45 * sot_l_con_w)
+    else:
+        sh_favor_real_l = round(9.5 + goles_favor_real_l * 2.4, 1)
+        sh_contra_real_l = round(8.5 + goles_contra_real_l * 2.3, 1)
+        sh_favor_real_v = round(8.5 + goles_favor_real_v * 2.3, 1)
+        sh_contra_real_v = round(9.5 + goles_contra_real_v * 2.4, 1)
+
+        sot_favor_real_l = round(2.6 + goles_favor_real_l * 1.25, 1)
+        sot_contra_real_l = round(2.2 + goles_contra_real_l * 1.2, 1)
+        sot_favor_real_v = round(2.2 + goles_favor_real_v * 1.2, 1)
+        sot_contra_real_v = round(2.6 + goles_contra_real_v * 1.25, 1)
+
+        sh_l_puro = (0.55 * sh_favor_real_l) + (0.45 * sh_contra_real_v)
+        sh_v_puro = (0.55 * sh_favor_real_v) + (0.45 * sh_contra_real_l)
+        sot_l_puro = (0.55 * sot_favor_real_l) + (0.45 * sot_contra_real_v)
+        sot_v_puro = (0.55 * sot_favor_real_v) + (0.45 * sot_contra_real_l)
+
     sh_l = ((peso_l * sh_l_puro) + ((1.0 - peso_l) * (media_hs_liga * ratio_mkt_l))) * (0.5 + 0.5 * mult_bajas_l)
     sh_v = ((peso_v * sh_v_puro) + ((1.0 - peso_v) * (media_as_liga * ratio_mkt_v))) * (0.5 + 0.5 * mult_bajas_v)
 
-    sot_l_puro = float(np.average(p_l['HST'].fillna(media_hst_liga), weights=w_rec_l)) if tiene_tiros_csv else round(2.6 + gf_l * 1.25, 1)
-    sot_v_puro = float(np.average(p_v['AST'].fillna(media_ast_liga), weights=w_rec_v)) if tiene_tiros_csv else round(2.2 + gf_v * 1.2, 1)
     sot_l = ((peso_l * sot_l_puro) + ((1.0 - peso_l) * (media_hst_liga * ratio_mkt_l))) * (0.5 + 0.5 * mult_bajas_l)
     sot_v = ((peso_v * sot_v_puro) + ((1.0 - peso_v) * (media_ast_liga * ratio_mkt_v))) * (0.5 + 0.5 * mult_bajas_v)
 
@@ -2884,9 +2933,7 @@ if deporte_activo.startswith("⚽"):
         cor_v_fav_w = float(np.average(p_v['AC'].fillna(media_ac_liga), weights=w_rec_v))
         cor_v_con_w = float(np.average(p_v['HC'].fillna(media_hc_liga), weights=w_rec_v))
 
-        # Córners esperados del Local = 55% lo que genera el Local + 45% lo que concede la Visita
         cor_l_cruzado = (0.55 * cor_l_fav_w) + (0.45 * cor_v_con_w)
-        # Córners esperados de la Visita = 55% lo que genera la Visita + 45% lo que concede el Local
         cor_v_cruzado = (0.55 * cor_v_fav_w) + (0.45 * cor_l_con_w)
     else:
         cor_favor_real_l = round(3.8 + goles_favor_real_l * 0.68, 1)
@@ -2925,9 +2972,11 @@ if deporte_activo.startswith("⚽"):
     prob_btts_no = float(np.sum(mat[0, :]) + np.sum(mat[:, 0]) - mat[0, 0])
     prob_btts_si = 1.0 - prob_btts_no
 
-    # Probabilidades Team Totals (Goles y Córners individuales por equipo)
+    # Probabilidades Team Totals (Goles, Tiros al Arco y Córners individuales por equipo)
     prob_loc_ov15 = float(np.sum(mat[2:, :]))
     prob_vis_ov15 = float(np.sum(mat[:, 2:]))
+    p_ov_sot_loc = float(1.0 - norm.cdf(linea_sot_loc, loc=sot_l, scale=2.10 * (1.0 + (6 - min(pj_l, 6)) * 0.04)))
+    p_ov_sot_vis = float(1.0 - norm.cdf(linea_sot_vis, loc=sot_v, scale=1.95 * (1.0 + (6 - min(pj_v, 6)) * 0.04)))
     p_ov_cor_loc = float(1.0 - norm.cdf(linea_cor_loc, loc=cor_l, scale=2.35 * (1.0 + (6 - min(pj_l, 6)) * 0.04)))
     p_ov_cor_vis = float(1.0 - norm.cdf(linea_cor_vis, loc=cor_v, scale=2.15 * (1.0 + (6 - min(pj_v, 6)) * 0.04)))
 
@@ -2953,40 +3002,40 @@ if deporte_activo.startswith("⚽"):
         "AY": "Amarillas Visita", "AR": "Rojas Visita"
     }
 
-    with st.expander(f"📋 TABLA DE AUDITORÍA: Balance Anotados vs. Recibidos (Goles y Córners) y Partidos Reales ({eq_l} vs {eq_v})", expanded=False):
+    with st.expander(f"📋 TABLA DE AUDITORÍA: Balance Generado vs. Concedido (Goles, Tiros, Arco y Córners) ({eq_l} vs {eq_v})", expanded=False):
         if es_clasico:
             st.warning(f"Alerta de Rivalidad Detectada: {etiqueta_clasico} — El modelo multiplica automáticamente las tarjetas esperadas por {factor_clasico:.2f}x.")
         if hay_riesgo_goleada:
             st.warning(msg_goleada)
 
-        st.markdown("**⚖️ Balance Comparativo (Generado vs. Concedido / Recibido en últimos juegos):**")
+        st.markdown("**⚖️ Balance Comparativo Completo (Generado a Favor vs. Concedido / Recibido en últimos juegos):**")
         df_balance_equipos = pd.DataFrame([
             {
                 "Equipo": f"🏠 {eq_l} (En Casa)",
-                "⚽ Goles Anotados/PJ": f"{goles_favor_real_l:.2f}",
-                "🥅 Goles Recibidos/PJ": f"{goles_contra_real_l:.2f}",
-                "⛳ Córners a Favor/PJ": f"{cor_favor_real_l:.1f}",
-                "🛡️ Córners Recibidos/PJ": f"{cor_contra_real_l:.1f}",
-                "🎯 Proyección Hoy (Goles / Córners)": f"{lam_loc:.2f} goles / {cor_l:.1f} córners"
+                "⚽ Goles (Fav / Rec)": f"{goles_favor_real_l:.2f} / {goles_contra_real_l:.2f}",
+                "🎯 Tiros Tot. (Fav / Con)": f"{sh_favor_real_l:.1f} / {sh_contra_real_l:.1f}",
+                "🥅 Tiros Arco (Fav / Con)": f"{sot_favor_real_l:.1f} / {sot_contra_real_l:.1f}",
+                "⛳ Córners (Fav / Rec)": f"{cor_favor_real_l:.1f} / {cor_contra_real_l:.1f}",
+                "📊 Proyección Hoy (G / T / Arco / Cór)": f"{lam_loc:.2f}g | {sh_l:.1f}t | {sot_l:.1f}a | {cor_l:.1f}c"
             },
             {
                 "Equipo": f"✈️ {eq_v} (De Visita)",
-                "⚽ Goles Anotados/PJ": f"{goles_favor_real_v:.2f}",
-                "🥅 Goles Recibidos/PJ": f"{goles_contra_real_v:.2f}",
-                "⛳ Córners a Favor/PJ": f"{cor_favor_real_v:.1f}",
-                "🛡️ Córners Recibidos/PJ": f"{cor_contra_real_v:.1f}",
-                "🎯 Proyección Hoy (Goles / Córners)": f"{lam_vis:.2f} goles / {cor_v:.1f} córners"
+                "⚽ Goles (Fav / Rec)": f"{goles_favor_real_v:.2f} / {goles_contra_real_v:.2f}",
+                "🎯 Tiros Tot. (Fav / Con)": f"{sh_favor_real_v:.1f} / {sh_contra_real_v:.1f}",
+                "🥅 Tiros Arco (Fav / Con)": f"{sot_favor_real_v:.1f} / {sot_contra_real_v:.1f}",
+                "⛳ Córners (Fav / Rec)": f"{cor_favor_real_v:.1f} / {cor_contra_real_v:.1f}",
+                "📊 Proyección Hoy (G / T / Arco / Cór)": f"{lam_vis:.2f}g | {sh_v:.1f}t | {sot_v:.1f}a | {cor_v:.1f}c"
             }
         ])
         st.dataframe(df_balance_equipos, use_container_width=True, hide_index=True)
 
         if not p_l.empty:
-            cols_l = [c for c in ['Date', 'Referee', 'Tournament', 'HomeTeam', 'AwayTeam', 'HTHG', 'HTAG', 'FTHG', 'FTAG', 'HS', 'HST', 'HC', 'AC', 'HY', 'HR'] if c in p_l.columns]
+            cols_l = [c for c in ['Date', 'Referee', 'Tournament', 'HomeTeam', 'AwayTeam', 'HTHG', 'HTAG', 'FTHG', 'FTAG', 'HS', 'AS', 'HST', 'AST', 'HC', 'AC', 'HY', 'HR'] if c in p_l.columns]
             st.markdown(f"**🏠 Últimos {len(p_l)} partidos de {eq_l} como LOCAL (Puesto #{info_pos_l['pos']}):**")
             st.dataframe(p_l[cols_l].rename(columns=TRADUCCION_COLS_FUTBOL), use_container_width=True, hide_index=True)
 
         if not p_v.empty:
-            cols_v = [c for c in ['Date', 'Referee', 'Tournament', 'HomeTeam', 'AwayTeam', 'HTHG', 'HTAG', 'FTHG', 'FTAG', 'AS', 'AST', 'AC', 'HC', 'AY', 'AR'] if c in p_v.columns]
+            cols_v = [c for c in ['Date', 'Referee', 'Tournament', 'HomeTeam', 'AwayTeam', 'HTHG', 'HTAG', 'FTHG', 'FTAG', 'AS', 'HS', 'AST', 'HST', 'AC', 'HC', 'AY', 'AR'] if c in p_v.columns]
             st.markdown(f"**✈️ Últimos {len(p_v)} partidos de {eq_v} como VISITANTE (Puesto #{info_pos_v['pos']}):**")
             st.dataframe(p_v[cols_v].rename(columns=TRADUCCION_COLS_FUTBOL), use_container_width=True, hide_index=True)
 
@@ -3015,8 +3064,8 @@ if deporte_activo.startswith("⚽"):
 
     k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric("⚽ Goles FT / 1T", f"{lam_loc+lam_vis:.2f} FT | {lam_1t_total:.2f} 1T", f"Recibidos: {goles_contra_real_l:.1f} L / {goles_contra_real_v:.1f} V")
-    k2.metric("🎯 Tiros Totales Esp.", f"{lam_rem:.1f} tiros", "Solo xG Sintético" if modo_liga_secundaria else f"{sh_l:.1f} L + {sh_v:.1f} V")
-    k3.metric("🥅 Tiros al Arco Esp.", f"{lam_pue:.1f} arco", "Solo xG Sintético" if modo_liga_secundaria else f"{sot_l:.1f} L + {sot_v:.1f} V")
+    k2.metric("🎯 Tiros Totales Esp.", f"{lam_rem:.1f} tiros", "Solo xG Sintético" if modo_liga_secundaria else f"Concedidos: {sh_contra_real_l:.1f} L / {sh_contra_real_v:.1f} V")
+    k3.metric("🥅 Tiros al Arco Esp.", f"{lam_pue:.1f} arco", "Solo xG Sintético" if modo_liga_secundaria else f"Concedidos: {sot_contra_real_l:.1f} L / {sot_contra_real_v:.1f} V")
     k4.metric("⛳ Córners FT / 1T", f"{lam_cor:.1f} FT | {lam_cor_1t:.1f} 1T", f"Recibidos: {cor_contra_real_l:.1f} L / {cor_contra_real_v:.1f} V")
     k5.metric("🟨 Tarjetas Esp.", f"{tarj_tot_esp:.1f} tarj.", f"Vig 1X2: {vig_1x2}% | 1T: {vig_1t}%")
 
@@ -3047,7 +3096,7 @@ if deporte_activo.startswith("⚽"):
     with tab2:
         if hay_riesgo_goleada and usar_blowout:
             st.warning(msg_goleada)
-        st.caption(f"⛳ **Cruce Córners (Favor / Recibidos):** {eq_l} (`{cor_favor_real_l:.1f}` a favor / `{cor_contra_real_l:.1f}` recibidos) vs. {eq_v} (`{cor_favor_real_v:.1f}` a favor / `{cor_contra_real_v:.1f}` recibidos).")
+        st.caption(f"🎯 **Cruce Tiros/Arco (Fav/Con):** {eq_l} (`{sh_favor_real_l:.1f}/{sh_contra_real_l:.1f}` tiros | `{sot_favor_real_l:.1f}/{sot_contra_real_l:.1f}` arco) vs. {eq_v} (`{sh_favor_real_v:.1f}/{sh_contra_real_v:.1f}` tiros | `{sot_favor_real_v:.1f}/{sot_contra_real_v:.1f}` arco) • ⛳ **Córners (Fav/Rec):** `{cor_favor_real_l:.1f}/{cor_contra_real_l:.1f}` vs `{cor_favor_real_v:.1f}/{cor_contra_real_v:.1f}`")
         if modo_liga_secundaria:
             m_e = [
                 (f"⛳ 1er Tiempo: Más de {linea_cor_1t} Córners 1T (Over)", p_ov_cor_1t, cuota_over_cor_1t),
@@ -3066,7 +3115,9 @@ if deporte_activo.startswith("⚽"):
                 (f"🎯 Más de {linea_remates} Tiros Totales (Over)", p_ov_rem, cuota_over_rem),
                 (f"🎯 Menos de {linea_remates} Tiros Totales (Under)", 1.0 - p_ov_rem, 1.85),
                 (f"🥅 Más de {linea_puerta} Tiros al Arco (Over)", p_ov_pue, cuota_over_pue),
-                (f"🥅 Menos de {linea_puerta} Tiros al Arco (Under)", 1.0 - p_ov_pue, 1.85)
+                (f"🥅 Menos de {linea_puerta} Tiros al Arco (Under)", 1.0 - p_ov_pue, 1.85),
+                (f"🏠 Tiros al Arco {eq_l}: Más de {linea_sot_loc} (Over)", p_ov_sot_loc, cuota_sot_loc),
+                (f"✈️ Tiros al Arco {eq_v}: Más de {linea_sot_vis} (Over)", p_ov_sot_vis, cuota_sot_vis)
             ]
         df_t2 = construir_tabla_mercados_kelly(m_e, "Mercado Especial", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
         selecciones_fut.extend(renderizar_tabla_con_check_bitacora(df_t2, "Mercado Especial", f"ed_fut_t2_{eq_l}_{eq_v}"))
