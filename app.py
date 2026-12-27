@@ -1,5 +1,4 @@
 import streamlit as st
-import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
 from scipy.stats import poisson, norm
@@ -8,11 +7,11 @@ import urllib.parse
 import io
 import os
 import re
-from datetime import datetime, timedelta, date
+from datetime import datetime, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 20.6 | Full Markets, Home/Away Streaks & Strict Top 3",
+    page_title="Pro Bet Analyzer 20.7 | Bitácora Editable, Escudos Reales & Promedios 100% Reales",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -85,82 +84,63 @@ if "bitacora_apuestas" not in st.session_state:
     st.session_state["bitacora_apuestas"] = df_init_b
     st.session_state["modo_persistencia"] = modo_pers_b
 
-# --- ESTILOS CSS EJECUTIVOS Y ALTO CONTRASTE ---
+# --- ESTILOS CSS ---
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
-
-html, body, [class*="css"] {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    font-variant-numeric: tabular-nums;
-}
+html, body, [class*="css"] { font-family: 'Inter', system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 .stApp { background-color: #09090b; color: #f4f4f5; }
-label, .stSelectbox label, .stNumberInput label, .stTextInput label, .stSlider label, .stRadio label, .stDateInput label, .stFileUploader label {
+label, .stSelectbox label, .stNumberInput label, .stTextInput label, .stSlider label, .stRadio label, .stDateInput label {
     color: #f4f4f5 !important; font-weight: 700 !important;
 }
 div[data-baseweb="select"] > div, input[type="text"], input[type="number"], div[data-testid="stDateInput"] input {
     background-color: #ffffff !important; color: #111827 !important; font-weight: 700 !important;
 }
 div[data-baseweb="select"] span, div[data-baseweb="select"] div { color: #111827 !important; }
-section[data-testid="stSidebar"] { background-color: #121216; border-right: 1px solid rgba(255, 255, 255, 0.12); }
-section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p,
-section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p { color: #f4f4f5 !important; }
-code { background-color: #27272a !important; color: #ff9e44 !important; padding: 2px 6px !important; border-radius: 5px !important; font-weight: 700 !important; }
-div[data-testid="stAlert"] p, div[data-testid="stAlert"] span, div[data-testid="stAlert"] strong { color: #111827 !important; font-weight: 600 !important; }
-
+section[data-testid="stSidebar"] { background-color: #121216; border-right: 1px solid rgba(255,255,255,0.12); }
 .main-banner {
     background: linear-gradient(135deg, #121216 0%, #1f1f24 55%, #ea580c 100%);
-    padding: 18px 24px; border-radius: 16px; color: #ffffff; margin-bottom: 18px;
-    box-shadow: 0 10px 24px rgba(0,0,0,0.45); border: 1px solid rgba(255, 107, 0, 0.35); border-left: 8px solid #ff6b00;
+    padding: 18px 24px; border-radius: 16px; color: #ffffff; margin-bottom: 16px;
+    border: 1px solid rgba(255,107,0,0.35); border-left: 8px solid #ff6b00;
 }
-.main-banner h1 { color: #ffffff !important; margin: 0; font-size: 1.75rem; font-weight: 900; letter-spacing: -0.5px; }
-.main-banner p { color: #e4e4e7 !important; margin: 5px 0 0 0; font-size: 0.88rem; }
-
+.main-banner h1 { color: #ffffff !important; margin: 0; font-size: 1.70rem; font-weight: 900; }
+.main-banner p { color: #e4e4e7 !important; margin: 4px 0 0 0; font-size: 0.86rem; }
 div[data-testid="stMetric"] {
-    background: #18181b; border: 1px solid rgba(255, 255, 255, 0.12); border-top: 4px solid #ff6b00;
-    padding: 14px 16px; border-radius: 14px; box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+    background: #18181b; border: 1px solid rgba(255,255,255,0.12); border-top: 4px solid #ff6b00;
+    padding: 12px 14px; border-radius: 12px;
 }
-div[data-testid="stMetric"] label { color: #a1a1aa !important; font-weight: 700 !important; font-size: 0.76rem !important; text-transform: uppercase; }
-div[data-testid="stMetric"] div[data-testid="stMetricValue"] { color: #ffffff !important; font-weight: 800 !important; font-size: 1.35rem !important; }
-
 .hero-matchup {
     background: linear-gradient(180deg, #18181b 0%, #111114 100%);
-    border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 18px; padding: 20px 22px; margin-bottom: 18px;
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 18px 20px; margin-bottom: 14px;
 }
 .hero-grid { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.hero-team { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
-.hero-logo { width: 82px; height: 82px; object-fit: contain; margin-bottom: 8px; }
+.hero-team { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.hero-logo { width: 84px; height: 84px; object-fit: contain; margin-bottom: 8px; }
 .hero-photo { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; border: 3px solid #ffffff; margin-bottom: 8px; }
-.hero-team-name { font-size: 1.22rem; font-weight: 800; color: #ffffff; line-height: 1.2; }
-.hero-badge-loc { background: rgba(255, 107, 0, 0.22); color: #ff9e44; border: 1px solid rgba(255, 107, 0, 0.45); padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; margin-top: 5px; }
-.hero-badge-vis { background: rgba(56, 189, 248, 0.20); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.40); padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; margin-top: 5px; }
-.hero-center { flex: 1.25; text-align: center; padding: 0 8px; }
-.hero-league-pill { background: rgba(255, 255, 255, 0.10); color: #f4f4f5; padding: 4px 12px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; display: inline-block; margin-bottom: 8px; }
-.hero-score { font-size: 2.25rem; font-weight: 900; color: #ffffff; letter-spacing: -1px; margin: 2px 0; white-space: nowrap; }
+.hero-team-name { font-size: 1.20rem; font-weight: 800; color: #ffffff; }
+.hero-center { flex: 1.25; text-align: center; }
+.hero-score { font-size: 2.15rem; font-weight: 900; color: #ffffff; }
 .hero-sub { color: #d4d4d8; font-size: 0.82rem; font-weight: 600; }
-.prob-bar-wrap { margin-top: 14px; background: #27272a; border-radius: 999px; height: 12px; overflow: hidden; display: flex; }
-.prob-labels { display: flex; justify-content: space-between; font-size: 0.76rem; font-weight: 700; margin-top: 6px; color: #e4e4e7; gap: 4px; }
-
 .top3-card {
-    background: #141418; border: 1px solid rgba(255, 107, 0, 0.35); border-left: 5px solid #22c55e;
-    border-radius: 14px; padding: 14px 16px; margin-bottom: 10px;
+    background: #141418; border: 1px solid rgba(255,107,0,0.35); border-left: 5px solid #22c55e;
+    border-radius: 12px; padding: 12px 16px; margin-bottom: 8px;
 }
-.top3-title { color: #4ade80; font-weight: 800; font-size: 0.98rem; margin-bottom: 4px; }
-.top3-meta { color: #ff9e44; font-weight: 700; font-size: 0.84rem; margin-bottom: 6px; }
-.top3-arg { color: #e4e4e7; font-size: 0.86rem; line-height: 1.4; }
+.top3-title { color: #4ade80; font-weight: 800; font-size: 0.96rem; }
+.top3-meta { color: #ff9e44; font-weight: 700; font-size: 0.82rem; margin: 3px 0; }
+.top3-arg { color: #e4e4e7; font-size: 0.85rem; }
 .nobet-card {
-    background: #1b1414; border: 1px solid rgba(239, 68, 68, 0.55); border-left: 6px solid #ef4444;
-    border-radius: 14px; padding: 16px 18px; margin-bottom: 14px; color: #fecaca; font-weight: 700; font-size: 0.98rem;
+    background: #1b1414; border: 1px solid rgba(239,68,68,0.55); border-left: 6px solid #ef4444;
+    border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; color: #fecaca; font-weight: 700;
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 20.6 <span style="color:#ff8c00;">| TODOS LOS MERCADOS + ESCUDOS + RACHAS H/A</span></h1>
-<p>Base v20 Restaurada • Peso Histórico Local/Visita • Top 3 Condicionado o Sin Recomendación, No Apostar • SRI 15% EV</p>
+<h1>🏆 PRO BET ANALYZER 20.7 <span style="color:#ff8c00;">| BITÁCORA EDITABLE + ESCUDOS + 100% REAL</span></h1>
+<p>Sin Estimaciones Ocultas • Promedios Reales Arriba • Etiquetas en Español • H2H Local/Visita • SRI 15%</p>
 </div>
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# MOTOR DE-VIG, SRI 15%, PESO HISTÓRICO LOCAL/VISITA Y FILTRO NO-BET
+# UTILIDADES MATEMÁTICAS Y LOGOS
 # ==============================================================================
 def calcular_cuota_neta_sri(cuota_bruta, aplicar_sri=True):
     c_b = max(float(cuota_bruta), 1.01)
@@ -177,47 +157,6 @@ def estimar_xg_implicito_mercado(p1_limpia, p2_limpia, media_tot_liga=2.70):
     p2_c = float(np.clip(p2_limpia, 0.04, 0.92))
     share_l = 1.0 / (1.0 + np.exp(-np.log(p1_c / p2_c) * 0.45))
     return float(np.clip(media_tot_liga * share_l, 0.35, 3.10)), float(np.clip(media_tot_liga * (1.0 - share_l), 0.35, 3.10))
-
-def calcular_pesos_recencia_exponencial(df_partidos, col_fecha="Date", tasa_decay=0.025):
-    n = len(df_partidos)
-    if n == 0:
-        return np.array([])
-    if col_fecha not in df_partidos.columns:
-        w = np.linspace(0.7, 1.3, n)
-        return w / np.sum(w)
-    try:
-        fechas = pd.to_datetime(df_partidos[col_fecha], errors="coerce")
-        if fechas.isna().all():
-            w = np.linspace(0.7, 1.3, n)
-            return w / np.sum(w)
-        dias = (fechas.max() - fechas).dt.days.fillna(14).clip(lower=0).values
-        pesos = np.exp(-tasa_decay * dias)
-        return pesos / np.sum(pesos) if np.sum(pesos) > 0 else np.ones(n) / n
-    except Exception:
-        return np.ones(n) / n
-
-def calcular_peso_historico_condicion(df_hist, equipo, condicion="HOME", peso_pct=10):
-    """Calcula tendencia histórica específica de localía (HOME) o visita (AWAY) con peso acotado."""
-    if df_hist.empty or "HomeTeam" not in df_hist.columns or "AwayTeam" not in df_hist.columns:
-        return 1.0, "Sin historial"
-    sub = df_hist[df_hist["HomeTeam"] == equipo].sort_values("Date").tail(12) if condicion == "HOME" else df_hist[df_hist["AwayTeam"] == equipo].sort_values("Date").tail(12)
-    if sub.empty:
-        return 1.0, "Sin historial"
-    dif = (sub["FTHG"] - sub["FTAG"]).tolist() if condicion == "HOME" else (sub["FTAG"] - sub["FTHG"]).tolist()
-    invicto = 0
-    for d in reversed(dif):
-        if d >= 0:
-            invicto += 1
-        else:
-            break
-    wins = sum(1 for d in dif[-5:] if d > 0)
-    draws = sum(1 for d in dif[-5:] if d == 0)
-    losses = sum(1 for d in dif[-5:] if d < 0)
-    tasa_puntos = (wins * 3 + draws) / max(len(dif[-5:]) * 3.0, 1.0)
-    base_shift = (tasa_puntos - 0.5) * 0.16 + (0.04 if invicto >= 5 else (0.02 if invicto >= 3 else 0.0))
-    mult = float(np.clip(1.0 + base_shift * (peso_pct / 10.0), 0.90, 1.12))
-    lbl = "Casa" if condicion == "HOME" else "Visita"
-    return mult, f"{invicto} PJ invicto {lbl} ({wins}G-{draws}E-{losses}P)"
 
 def calcular_kelly_stake(prob_real, cuota_efectiva, banca_actual, fraccion_kelly, min_prob_pct, min_edge_pct):
     edge = (prob_real * cuota_efectiva) - 1.0
@@ -247,6 +186,11 @@ def generar_avatar_tenista_svg(nombre, color_hex="#38bdf8"):
     svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96"><circle cx="48" cy="48" r="44" fill="#18181b" stroke="{color_hex}" stroke-width="4"/><text x="48" y="57" font-family="Arial, sans-serif" font-size="28" font-weight="bold" fill="#ffffff" text-anchor="middle">{letras}</text></svg>'
     return "data:image/svg+xml;utf8," + urllib.parse.quote(svg)
 
+def normalizar_nombre_club(n):
+    n = n.lower().strip()
+    n = re.sub(r'\b(fc|cf|sc|afc|ac|as|ssc|rc|cd|ud|sd|bv|sv|vfb|rb|1\.\s*fc|club|deportivo|real)\b', ' ', n)
+    return re.sub(r'\s+', ' ', n).strip()
+
 def buscar_logo_equipo(nombre_club, mapa_logos, color_fallback="#ff6b00"):
     fallback = generar_escudo_svg_data_uri(nombre_club, color_fallback)
     if not mapa_logos:
@@ -254,23 +198,20 @@ def buscar_logo_equipo(nombre_club, mapa_logos, color_fallback="#ff6b00"):
     n_low = nombre_club.lower().strip()
     if n_low in mapa_logos:
         return mapa_logos[n_low], fallback
-    palabras = [w for w in re.sub(r'[^a-zA-Z\s]', '', n_low).split() if len(w) > 3 and w not in ["club", "real", "sport", "united", "city", "deportivo"]]
+    n_norm = normalizar_nombre_club(nombre_club)
     for k_map, url_logo in mapa_logos.items():
-        if any(p in k_map for p in palabras):
+        k_norm = normalizar_nombre_club(k_map)
+        if n_norm and k_norm and (n_norm == k_norm or n_norm in k_norm or k_norm in n_norm):
             return url_logo, fallback
     return fallback, fallback
 
-def renderizar_hero_card_deporte(eq_l, eq_v, logo_l, fb_l, logo_v, fb_v, liga_txt, marcador_txt, sub_txt, p_l, p_x, p_v, sub_loc="🏠 LOCAL", sub_vis="✈️ VISITA", es_foto=False):
+def renderizar_hero_card(eq_l, eq_v, logo_l, fb_l, logo_v, fb_v, liga_txt, score_txt, sub_txt, es_foto=False):
     cls_img = "hero-photo" if es_foto else "hero-logo"
-    if p_x is not None and p_x > 0.005:
-        bar_html = f'<div class="prob-bar-wrap"><div style="width:{p_l*100:.1f}%; background:#ff6b00;"></div><div style="width:{p_x*100:.1f}%; background:#71717a;"></div><div style="width:{p_v*100:.1f}%; background:#38bdf8;"></div></div><div class="prob-labels"><span style="color:#ff9e44;">1: {p_l*100:.1f}%</span><span style="color:#d4d4d8;">X: {p_x*100:.1f}%</span><span style="color:#7dd3fc;">2: {p_v*100:.1f}%</span></div>'
-    else:
-        bar_html = f'<div class="prob-bar-wrap"><div style="width:{p_l*100:.1f}%; background:#ff6b00;"></div><div style="width:{p_v*100:.1f}%; background:#38bdf8;"></div></div><div class="prob-labels"><span style="color:#ff9e44;">{eq_l}: {p_l*100:.1f}%</span><span style="color:#7dd3fc;">{eq_v}: {p_v*100:.1f}%</span></div>'
     st.markdown(
         f'<div class="hero-matchup"><div class="hero-grid">'
-        f'<div class="hero-team"><img src="{logo_l}" onerror="this.onerror=null;this.src=\'{fb_l}\';" class="{cls_img}"/><div class="hero-team-name">{eq_l}</div><span class="hero-badge-loc">{sub_loc}</span></div>'
-        f'<div class="hero-center"><div class="hero-league-pill">{liga_txt}</div><div class="hero-score">{marcador_txt}</div><div class="hero-sub">{sub_txt}</div>{bar_html}</div>'
-        f'<div class="hero-team"><img src="{logo_v}" onerror="this.onerror=null;this.src=\'{fb_v}\';" class="{cls_img}"/><div class="hero-team-name">{eq_v}</div><span class="hero-badge-vis">{sub_vis}</span></div>'
+        f'<div class="hero-team"><img src="{logo_l}" onerror="this.onerror=null;this.src=\'{fb_l}\';" class="{cls_img}"/><div class="hero-team-name">{eq_l}</div></div>'
+        f'<div class="hero-center"><div class="hero-sub">{liga_txt}</div><div class="hero-score">{score_txt}</div><div class="hero-sub">{sub_txt}</div></div>'
+        f'<div class="hero-team"><img src="{logo_v}" onerror="this.onerror=null;this.src=\'{fb_v}\';" class="{cls_img}"/><div class="hero-team-name">{eq_v}</div></div>'
         f'</div></div>',
         unsafe_allow_html=True
     )
@@ -283,17 +224,16 @@ def resaltar_valor(fila):
         return ['background-color: #fef3c7; color: #92400e; font-weight: 700;'] * len(fila)
     return ['color: #18181b; font-weight: 500;'] * len(fila)
 
-def construir_tabla_mercados_kelly(lista_mercados, col_nombre, banca_act, frac_kelly, min_prob, min_edge, aplicar_sri=True):
+def construir_tabla_mercados(lista_mercados, col_nombre, banca_act, frac_kelly, min_prob, min_edge, aplicar_sri=True):
     filas = []
-    for item in lista_mercados:
-        m, p, c, arg = item if len(item) == 4 else (item[0], item[1], item[2], "Cruce estadístico + mercado")
+    for merc, p, c, _ in lista_mercados:
         c_neta = calcular_cuota_neta_sri(c, aplicar_sri)
         prob_min = (1.0 / max(c_neta, 1.01)) * 100.0
         edge_pct = (p * c_neta - 1.0) * 100.0
         stake_pct, monto_usd = calcular_kelly_stake(p, c_neta, banca_act, frac_kelly, min_prob, min_edge)
         veredicto = "✅ APOSTAR (+EV)" if stake_pct > 0 else ("⚠️ Edge OK / Prob < Umbral" if edge_pct > 3.0 else "❌ Pasar")
         filas.append({
-            col_nombre: m,
+            col_nombre: merc,
             "Prob. Real": round(p * 100.0, 1),
             "Prob. Mín. SRI": f"{prob_min:.1f}%",
             "Cuota Betano": f"{c:.2f}",
@@ -308,22 +248,21 @@ def construir_tabla_mercados_kelly(lista_mercados, col_nombre, banca_act, frac_k
 
 def renderizar_top3_condicionado(candidatos, banca_act, frac_kelly, min_prob, min_edge, aplicar_sri):
     validas = []
-    for mercado, prob, cuota, argumento in candidatos:
-        c_neta = calcular_cuota_neta_sri(cuota, aplicar_sri)
-        edge_pct = (prob * c_neta - 1.0) * 100.0
-        stake_pct, monto_usd = calcular_kelly_stake(prob, c_neta, banca_act, frac_kelly, min_prob, min_edge)
+    for merc, p, c, arg in candidatos:
+        c_neta = calcular_cuota_neta_sri(c, aplicar_sri)
+        edge_pct = (p * c_neta - 1.0) * 100.0
+        stake_pct, monto_usd = calcular_kelly_stake(p, c_neta, banca_act, frac_kelly, min_prob, min_edge)
         if stake_pct > 0 and monto_usd > 0:
-            score = edge_pct + (prob * 100.0 - min_prob) * 0.35
-            validas.append((score, mercado, prob * 100.0, cuota, c_neta, edge_pct, stake_pct, monto_usd, argumento))
+            validas.append((edge_pct + (p * 100.0 - min_prob) * 0.35, merc, p * 100.0, c, c_neta, edge_pct, stake_pct, monto_usd, arg))
     validas.sort(key=lambda x: x[0], reverse=True)
     top3 = validas[:3]
     if not top3:
         st.markdown(
-            f'<div class="nobet-card">🛑 SIN RECOMENDACIÓN, NO APOSTAR — Ningún mercado cumple Prob. ≥ {min_prob:.1f}% y Edge Neto ≥ {min_edge:.1f}% tras {"15% SRI" if aplicar_sri else "cuota bruta"}.</div>',
+            f'<div class="nobet-card">🛑 SIN RECOMENDACIÓN, NO APOSTAR — Ningún mercado supera Prob. ≥ {min_prob:.1f}% y Edge Neto ≥ {min_edge:.1f}% tras {"15% SRI" if aplicar_sri else "cuota bruta"}.</div>',
             unsafe_allow_html=True
         )
         return
-    st.markdown(f"### 🥇 Top 3 Alternativas Recomendadas ({len(top3)} válidas)")
+    st.markdown(f"### 🥇 Top 3 Recomendaciones ({len(top3)} válidas)")
     for i, (_, merc, p_pct, c_b, c_n, edge_p, stk_pct, stk_usd, arg) in enumerate(top3, 1):
         st.markdown(
             f'<div class="top3-card"><div class="top3-title">#{i} • {merc}</div>'
@@ -332,59 +271,60 @@ def renderizar_top3_condicionado(candidatos, banca_act, frac_kelly, min_prob, mi
             unsafe_allow_html=True
         )
 
-def renderizar_tabla_con_check_bitacora(df_mercados, col_nombre, editor_key):
-    cols_bloqueadas = [c for c in df_mercados.columns if c != "➕ Bitácora"]
-    df_editado = st.data_editor(
-        df_mercados.style.apply(resaltar_valor, axis=1),
+def renderizar_tabla_bitacora_check(df_merc, col_nombre, key_ed):
+    cols_lock = [c for c in df_merc.columns if c != "➕ Bitácora"]
+    df_ed = st.data_editor(
+        df_merc.style.apply(resaltar_valor, axis=1),
         column_config={
             "Prob. Real": st.column_config.ProgressColumn("Prob. Real (%)", format="%.1f%%", min_value=0, max_value=100),
             "➕ Bitácora": st.column_config.CheckboxColumn("➕ Bitácora", default=False)
         },
-        disabled=cols_bloqueadas, use_container_width=True, hide_index=True, key=editor_key
+        disabled=cols_lock, use_container_width=True, hide_index=True, key=key_ed
     )
-    seleccionados = []
-    for _, r in df_editado[df_editado["➕ Bitácora"] == True].iterrows():
-        seleccionados.append({
+    return [
+        {
             "mercado": str(r[col_nombre]),
             "cuota": float(str(r["Cuota Betano"]).replace("$", "").strip()),
             "stake_sug": float(str(r["Apostar ($)"]).replace("$", "").strip()),
             "prob": r.get("Prob. Real", 0.0),
             "veredicto": str(r.get("Veredicto", ""))
-        })
-    return seleccionados
+        }
+        for _, r in df_ed[df_ed["➕ Bitácora"] == True].iterrows()
+    ]
 
-def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, partido_nombre, banca_actual, key_suffix, aplicar_sri=True):
-    if not selecciones_lista:
+def renderizar_validador_bitacora(sel, deporte_etiqueta, partido_nombre, banca_actual, key_suf, aplicar_sri=True):
+    if not sel:
         st.caption("☑️ *Marca **`➕ Bitácora`** en cualquier fila para enviarla a tu historial.*")
         return
-    n_sel = len(selecciones_lista)
+    n_sel = len(sel)
     if n_sel > 3:
         st.error(f"⚠️ Máximo 3 selecciones por ticket (marcaste {n_sel}).")
         return
     tipo_tk = "Simple (1 Partido)" if n_sel == 1 else f"Combinada ({n_sel} Partidos)"
-    cuota_comb = round(np.prod([max(float(s["cuota"]), 1.01) for s in selecciones_lista]), 2)
-    cuota_neta_tk = calcular_cuota_neta_sri(cuota_comb, aplicar_sri)
-    stake_default = max([float(s["stake_sug"]) for s in selecciones_lista] + [round(max(banca_actual * 0.05, 1.0), 2)])
+    cuota_comb = round(np.prod([max(float(s["cuota"]), 1.01) for s in sel]), 2)
+    cuota_neta = calcular_cuota_neta_sri(cuota_comb, aplicar_sri)
+    stake_def = max([float(s["stake_sug"]) for s in sel] + [round(max(banca_actual * 0.05, 1.0), 2)])
 
     vc1, vc2, vc3, vc4 = st.columns([1.0, 1.0, 1.1, 1.2])
-    fecha_auto = vc1.date_input("📅 Fecha Ticket", value=date.today(), key=f"val_f_{key_suffix}")
-    stake_confirm = vc2.number_input("💵 Stake ($)", min_value=0.10, max_value=100000.0, value=float(stake_default), step=0.50, key=f"val_stk_{key_suffix}")
-    estado_init = vc3.selectbox("Estado Inicial", ["⏳ Pendiente", "✅ Ganada", "❌ Perdida"], key=f"val_est_{key_suffix}")
-    vc4.metric("🎟️ Cuota Bruta / Neta SRI", f"{cuota_comb:.2f} / {cuota_neta_tk:.2f}", f"Neto pot.: ${stake_confirm * cuota_neta_tk:.2f}")
+    fecha_auto = vc1.date_input("📅 Fecha Ticket", value=date.today(), key=f"vf_{key_suf}")
+    stake_conf = vc2.number_input("💵 Stake ($)", 0.10, 100000.0, float(stake_def), 0.50, key=f"vs_{key_suf}")
+    estado_init = vc3.selectbox("Estado Inicial", ["⏳ Pendiente", "✅ Ganada", "❌ Perdida"], key=f"ve_{key_suf}")
+    vc4.metric("🎟️ Cuota Bruta / Neta SRI", f"{cuota_comb:.2f} / {cuota_neta:.2f}", f"Neto pot.: ${stake_conf * cuota_neta:.2f}")
 
-    if st.button(f"✅ Confirmar y Añadir a Bitácora ({tipo_tk})", type="primary", key=f"btn_confirm_bit_{key_suffix}"):
+    if st.button(f"✅ Confirmar y Añadir a Bitácora ({tipo_tk})", type="primary", key=f"vb_{key_suf}"):
         df_b = st.session_state["bitacora_apuestas"].copy()
-        nuevo_id = int(pd.to_numeric(df_b["ID"], errors="coerce").max()) + 1 if (not df_b.empty and "ID" in df_b.columns and not pd.to_numeric(df_b["ID"], errors="coerce").dropna().empty) else 1
-        ret_v = round(stake_confirm * cuota_neta_tk, 2) if "✅" in estado_init else 0.0
-        net_v = round(ret_v - stake_confirm, 2) if "✅" in estado_init else (round(-stake_confirm, 2) if "❌" in estado_init else 0.0)
+        ids_num = pd.to_numeric(df_b["ID"], errors="coerce").dropna() if (not df_b.empty and "ID" in df_b.columns) else pd.Series(dtype=float)
+        nuevo_id = int(ids_num.max()) + 1 if not ids_num.empty else 1
+        ret_v = round(stake_conf * cuota_neta, 2) if "✅" in estado_init else 0.0
+        net_v = round(ret_v - stake_conf, 2) if "✅" in estado_init else (round(-stake_conf, 2) if "❌" in estado_init else 0.0)
         nueva = pd.DataFrame([{
             "ID": nuevo_id, "Fecha": fecha_auto.strftime("%Y-%m-%d"), "Tipo Ticket": tipo_tk,
             "Deporte Principal": deporte_etiqueta,
-            "Partido 1": partido_nombre, "Mercado 1": selecciones_lista[0]["mercado"], "Cuota 1": selecciones_lista[0]["cuota"],
-            "Partido 2": partido_nombre if n_sel >= 2 else "-", "Mercado 2": selecciones_lista[1]["mercado"] if n_sel >= 2 else "-", "Cuota 2": selecciones_lista[1]["cuota"] if n_sel >= 2 else np.nan,
-            "Partido 3": partido_nombre if n_sel == 3 else "-", "Mercado 3": selecciones_lista[2]["mercado"] if n_sel == 3 else "-", "Cuota 3": selecciones_lista[2]["cuota"] if n_sel == 3 else np.nan,
+            "Partido 1": partido_nombre, "Mercado 1": sel[0]["mercado"], "Cuota 1": sel[0]["cuota"],
+            "Partido 2": partido_nombre if n_sel >= 2 else "-", "Mercado 2": sel[1]["mercado"] if n_sel >= 2 else "-", "Cuota 2": sel[1]["cuota"] if n_sel >= 2 else np.nan,
+            "Partido 3": partido_nombre if n_sel == 3 else "-", "Mercado 3": sel[2]["mercado"] if n_sel == 3 else "-", "Cuota 3": sel[2]["cuota"] if n_sel == 3 else np.nan,
             "Cuota Total": cuota_comb, "Cuota Cierre": cuota_comb, "CLV (%)": 0.0,
-            "Stake ($)": round(stake_confirm, 2), "Estado": estado_init, "Monto Cash Out ($)": 0.0,
+            "Stake ($)": round(stake_conf, 2), "Estado": estado_init, "Monto Cash Out ($)": 0.0,
             "Retorno ($)": ret_v, "Beneficio Neto ($)": net_v
         }])
         df_upd = pd.concat([df_b, nueva], ignore_index=True)
@@ -434,33 +374,13 @@ def obtener_catalogo_espn(sport, league):
         pass
     return mapa_ids, mapa_logos
 
-@st.cache_data(ttl=900)
-def extraer_ultimos_espn_condicion(sport, league, team_id, nombre_equipo, n=5, condicion="HOME"):
-    filas = []
-    if not team_id:
-        return pd.DataFrame()
-    try:
-        r = requests.get(f"https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/teams/{team_id}/schedule", headers=HEADERS_HTTP, timeout=8).json()
-        for ev in r.get("events", []):
-            comp = ev.get("competitions", [{}])[0]
-            if comp.get("status", {}).get("type", {}).get("completed", False):
-                comps = comp.get("competitors", [])
-                if len(comps) == 2:
-                    yo = next((c for c in comps if str(c.get("team", {}).get("id", "")) == str(team_id) or c.get("team", {}).get("displayName") == nombre_equipo), None)
-                    riv = next((c for c in comps if c is not yo), None)
-                    if yo and riv:
-                        es_l = (yo.get("homeAway", "") == "home")
-                        if condicion == "HOME" and not es_l:
-                            continue
-                        if condicion == "AWAY" and es_l:
-                            continue
-                        py = float(yo.get("score", {}).get("value", 0)) if isinstance(yo.get("score"), dict) else float(yo.get("score") or 0)
-                        pr = float(riv.get("score", {}).get("value", 0)) if isinstance(riv.get("score"), dict) else float(riv.get("score") or 0)
-                        filas.append({"Fecha": ev.get("date", "")[:10], "Rival": riv.get("team", {}).get("displayName", "Rival"), "PF": int(py), "PC": int(pr), "Res": "✅ V" if py > pr else ("🤝 E" if py == pr else "❌ D")})
-    except Exception:
-        pass
-    df = pd.DataFrame(filas)
-    return df.sort_values("Fecha").tail(n) if not df.empty else df
+@st.cache_data(ttl=3600)
+def obtener_logos_futbol_multiliga():
+    logos = {}
+    for lg in ["eng.1", "eng.2", "esp.1", "ita.1", "ger.1", "fra.1", "ned.1", "por.1", "sco.1", "uefa.champions", "uefa.europa"]:
+        _, m_l = obtener_catalogo_espn("soccer", lg)
+        logos.update(m_l)
+    return logos
 
 @st.cache_data(ttl=1800)
 def obtener_catalogo_nhl():
@@ -498,10 +418,38 @@ def extraer_ultimos_nhl_condicion(abbrev, condicion="HOME", n=5):
             es_l = (h_tm.get("abbrev") == abbrev)
             gf = int(h_tm.get("score", 0)) if es_l else int(a_tm.get("score", 0))
             gc = int(a_tm.get("score", 0)) if es_l else int(h_tm.get("score", 0))
-            filas.append({"Fecha": g.get("gameDate", "")[:10], "Rival": a_tm.get("abbrev") if es_l else h_tm.get("abbrev"), "GF": gf, "GC": gc, "Res": "✅ V" if gf > gc else "❌ D"})
+            filas.append({"Fecha": g.get("gameDate", "")[:10], "Rival": a_tm.get("abbrev") if es_l else h_tm.get("abbrev"), "Goles a Favor": gf, "Goles en Contra": gc, "Resultado": "✅ Victoria" if gf > gc else "❌ Derrota"})
     except Exception:
         pass
     return pd.DataFrame(filas)
+
+@st.cache_data(ttl=900)
+def extraer_ultimos_espn_condicion(sport, league, team_id, nombre_equipo, n=5, condicion="HOME"):
+    filas = []
+    if not team_id:
+        return pd.DataFrame()
+    try:
+        r = requests.get(f"https://site.api.espn.com/apis/site/v2/sports/{sport}/{league}/teams/{team_id}/schedule", headers=HEADERS_HTTP, timeout=8).json()
+        for ev in r.get("events", []):
+            comp = ev.get("competitions", [{}])[0]
+            if comp.get("status", {}).get("type", {}).get("completed", False):
+                comps = comp.get("competitors", [])
+                if len(comps) == 2:
+                    yo = next((c for c in comps if str(c.get("team", {}).get("id", "")) == str(team_id) or c.get("team", {}).get("displayName") == nombre_equipo), None)
+                    riv = next((c for c in comps if c is not yo), None)
+                    if yo and riv:
+                        es_l = (yo.get("homeAway", "") == "home")
+                        if condicion == "HOME" and not es_l:
+                            continue
+                        if condicion == "AWAY" and es_l:
+                            continue
+                        py = float(yo.get("score", {}).get("value", 0)) if isinstance(yo.get("score"), dict) else float(yo.get("score") or 0)
+                        pr = float(riv.get("score", {}).get("value", 0)) if isinstance(riv.get("score"), dict) else float(riv.get("score") or 0)
+                        filas.append({"Fecha": ev.get("date", "")[:10], "Rival": riv.get("team", {}).get("displayName", "Rival"), "Puntos/Carreras a Favor": int(py), "Puntos/Carreras en Contra": int(pr), "Resultado": "✅ Victoria" if py > pr else ("🤝 Empate" if py == pr else "❌ Derrota")})
+    except Exception:
+        pass
+    df = pd.DataFrame(filas)
+    return df.sort_values("Fecha").tail(n) if not df.empty else df
 
 @st.cache_data(ttl=1800)
 def obtener_rankings_tenis_espn(circuito):
@@ -520,7 +468,7 @@ def obtener_rankings_tenis_espn(circuito):
     return cat
 
 # ==============================================================================
-# SIDEBAR: BANCA, SRI 15%, PESO HISTÓRICO Y 6 DEPORTES
+# SIDEBAR: BANCA, SRI 15%, PESO FORMA Y 6 DEPORTES
 # ==============================================================================
 st.sidebar.markdown("### 💰 Gestión de Banca (SRI 15% + Kelly)")
 banca_usuario = st.sidebar.number_input("Banca Actual ($ USD)", 1.0, 1000000.0, 26.76, 1.0)
@@ -530,7 +478,7 @@ kelly_opcion = col_k1.selectbox("Fracción Kelly", ["25% (Prudente)", "50% (Medi
 fraccion_kelly_val = 0.25 if "25%" in kelly_opcion else (0.50 if "50%" in kelly_opcion else 0.15)
 min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 62.0, 1.0)
 min_edge_filtro = st.sidebar.slider("Edge Neto Mínimo (%)", 5.0, 25.0, 8.0, 1.0)
-peso_hist_pct = st.sidebar.slider("📈 Peso Histórico Local/Visita (%)", 0, 20, 10, 1)
+peso_forma_pct = st.sidebar.slider("📈 Peso Forma Condición Casa/Visita (%)", 0, 20, 0, 1, help="0% = 100% datos reales sin ajuste extra; hasta 20% para ponderar forma en casa/visita.")
 
 st.sidebar.markdown("---")
 deporte_activo = st.sidebar.selectbox(
@@ -541,14 +489,69 @@ deporte_activo = st.sidebar.selectbox(
 if "toast_bitacora" in st.session_state and st.session_state["toast_bitacora"]:
     st.success(st.session_state.pop("toast_bitacora"))
 
-with st.expander(f"📒 BITÁCORA PERSISTENTE ({len(st.session_state['bitacora_apuestas'])} tickets)", expanded=False):
-    df_b_view = st.session_state["bitacora_apuestas"]
-    if not df_b_view.empty:
-        st.dataframe(df_b_view, use_container_width=True, hide_index=True)
-        st.download_button("📥 Descargar CSV", data=df_b_view.to_csv(index=False).encode("utf-8"), file_name="bitacora_pro_bet_analyzer.csv", mime="text/csv")
+# ==============================================================================
+# BITÁCORA EDITABLE Y LIQUIDABLE (CAMBIA ESTADO TRAS EL PARTIDO)
+# ==============================================================================
+df_bit_actual = st.session_state["bitacora_apuestas"].copy()
+with st.expander(f"📒 BITÁCORA EDITABLE ({len(df_bit_actual)} tickets | {st.session_state.get('modo_persistencia', '💾 Persistente')})", expanded=(len(df_bit_actual) > 0)):
+    if not df_bit_actual.empty:
+        st.caption("✏️ Modifica **Estado** o **Monto Cash Out ($)** directamente en la tabla y pulsa **Guardar Cambios en Bitácora**.")
+        df_bit_edit = st.data_editor(
+            df_bit_actual,
+            column_config={
+                "Estado": st.column_config.SelectboxColumn(
+                    "Estado",
+                    options=["⏳ Pendiente", "✅ Ganada", "❌ Perdida", "💰 Cash Out"],
+                    required=True
+                ),
+                "Monto Cash Out ($)": st.column_config.NumberColumn("Monto Cash Out ($)", min_value=0.0, step=0.50)
+            },
+            disabled=[c for c in COLS_BITACORA if c not in ["Estado", "Monto Cash Out ($)", "Cuota Cierre"]],
+            use_container_width=True,
+            hide_index=True,
+            key="editor_bitacora_principal"
+        )
+        if st.button("💾 Guardar Cambios en Bitácora", type="primary", key="btn_save_bit_edit"):
+            for idx, row in df_bit_edit.iterrows():
+                stk = float(row.get("Stake ($)") or 0.0)
+                cuo = float(row.get("Cuota Total") or 1.0)
+                cuo_neta = calcular_cuota_neta_sri(cuo, aplicar_impuesto_sri)
+                est = str(row.get("Estado") or "⏳ Pendiente")
+                co = float(row.get("Monto Cash Out ($)") or 0.0)
+                if "✅" in est:
+                    ret = round(stk * cuo_neta, 2)
+                    net = round(ret - stk, 2)
+                elif "💰" in est:
+                    ret = round(co, 2)
+                    net = round(ret - stk, 2)
+                elif "❌" in est:
+                    ret = 0.0
+                    net = round(-stk, 2)
+                else:
+                    ret = 0.0
+                    net = 0.0
+                df_bit_edit.at[idx, "Retorno ($)"] = ret
+                df_bit_edit.at[idx, "Beneficio Neto ($)"] = net
+                cierre = float(row.get("Cuota Cierre") or cuo)
+                df_bit_edit.at[idx, "CLV (%)"] = round(((cuo / max(cierre, 1.01)) - 1.0) * 100.0, 2)
+
+            st.session_state["bitacora_apuestas"] = df_bit_edit
+            guardar_bitacora_persistente(df_bit_edit)
+            st.session_state["toast_bitacora"] = "✅ Bitácora actualizada y guardada."
+            st.rerun()
+
+        cerradas = df_bit_edit[df_bit_edit["Estado"].isin(["✅ Ganada", "❌ Perdida", "💰 Cash Out"])]
+        neto_tot = float(cerradas["Beneficio Neto ($)"].sum()) if not cerradas.empty else 0.0
+        vol_tot = float(cerradas["Stake ($)"].sum()) if not cerradas.empty else 0.0
+        roi_pct = (neto_tot / vol_tot * 100.0) if vol_tot > 0 else 0.0
+        m1, m2, m3 = st.columns(3)
+        m1.metric("💵 Beneficio Neto Cerrado", f"${neto_tot:+.2f}")
+        m2.metric("📈 ROI / Yield", f"{roi_pct:+.2f}%")
+        m3.metric("🏦 Banca Estimada", f"${banca_usuario + neto_tot:.2f}")
+        st.download_button("📥 Descargar CSV", data=df_bit_edit.to_csv(index=False).encode("utf-8"), file_name="bitacora_pro_bet_analyzer.csv", mime="text/csv")
 
 # ==============================================================================
-# 1. FÚTBOL (TODOS LOS MERCADOS + ESCUDOS + RACHAS H/A + TOP 3 NO-BET)
+# 1. FÚTBOL
 # ==============================================================================
 if deporte_activo.startswith("⚽"):
     cod_temp = obtener_codigo_temporada_dinamico()
@@ -587,9 +590,9 @@ if deporte_activo.startswith("⚽"):
         linea_cor_1t = st.number_input("Línea Córners 1T", 2.5, 8.5, 4.5, 1.0)
         cuota_cor_1t = st.number_input("Cuota Over Córners 1T", 1.01, 15.0, 1.90, 0.05)
         linea_cor_l = st.number_input(f"Córners {eq_l[:10]}", 2.5, 12.5, 5.5, 1.0)
-        cuota_cor_l = st.number_input("Cuota Córners Loc", 1.01, 15.0, 1.85, 0.05)
+        cuota_cor_l = st.number_input("Cuota Córners Local", 1.01, 15.0, 1.85, 0.05)
         linea_cor_v = st.number_input(f"Córners {eq_v[:10]}", 1.5, 10.5, 4.5, 1.0)
-        cuota_cor_v = st.number_input("Cuota Córners Vis", 1.01, 15.0, 1.90, 0.05)
+        cuota_cor_v = st.number_input("Cuota Córners Visita", 1.01, 15.0, 1.90, 0.05)
         linea_tiros = st.number_input("Línea Tiros Totales", 10.5, 40.5, 24.5, 1.0)
         cuota_tiros = st.number_input("Cuota Over Tiros", 1.01, 15.0, 1.85, 0.05)
         linea_arco = st.number_input("Línea Tiros al Arco", 3.5, 20.5, 8.5, 1.0)
@@ -599,22 +602,32 @@ if deporte_activo.startswith("⚽"):
 
     p_l = df_csv[df_csv["HomeTeam"] == eq_l].sort_values("Date").tail(5).copy()
     p_v = df_csv[df_csv["AwayTeam"] == eq_v].sort_values("Date").tail(5).copy()
+    h2h_df = df_csv[(df_csv["HomeTeam"] == eq_l) & (df_csv["AwayTeam"] == eq_v)].sort_values("Date").tail(5).copy()
 
-    mult_h_l, txt_h_l = calcular_peso_historico_condicion(df_csv, eq_l, "HOME", peso_hist_pct)
-    mult_h_v, txt_h_v = calcular_peso_historico_condicion(df_csv, eq_v, "AWAY", peso_hist_pct)
+    # Promedios reales (0 estimación: si falta columna, queda None)
+    def prom_col(df_s, col):
+        if df_s.empty or col not in df_s.columns or df_s[col].dropna().empty:
+            return None
+        return float(df_s[col].dropna().mean())
 
-    media_h, media_a = max(float(df_csv["FTHG"].mean()), 0.8), max(float(df_csv["FTAG"].mean()), 0.8)
+    gf_l_r, gc_l_r = prom_col(p_l, "FTHG"), prom_col(p_l, "FTAG")
+    gf_v_r, gc_v_r = prom_col(p_v, "FTAG"), prom_col(p_v, "FTHG")
+    sh_l_r, sh_v_r = prom_col(p_l, "HS"), prom_col(p_v, "AS")
+    sot_l_r, sot_v_r = prom_col(p_l, "HST"), prom_col(p_v, "AST")
+    cor_l_r, cor_v_r = prom_col(p_l, "HC"), prom_col(p_v, "AC")
+    cor_l_c, cor_v_c = prom_col(p_l, "AC"), prom_col(p_v, "HC")
+    tar_l_r, tar_v_r = prom_col(p_l, "HY"), prom_col(p_v, "AY")
+
+    media_h = max(float(df_csv["FTHG"].mean()), 0.8)
+    media_a = max(float(df_csv["FTAG"].mean()), 0.8)
     p_limp, _ = calcular_probabilidades_limpias_devig([cuota_1, cuota_x, cuota_2])
     xg_mkt_l, xg_mkt_v = estimar_xg_implicito_mercado(p_limp[0], p_limp[2], media_h + media_a)
 
-    w_l, w_v = calcular_pesos_recencia_exponencial(p_l, "Date"), calcular_pesos_recencia_exponencial(p_v, "Date")
-    gf_l = float(np.average(p_l["FTHG"], weights=w_l)) if not p_l.empty else media_h
-    gc_l = float(np.average(p_l["FTAG"], weights=w_l)) if not p_l.empty else media_a
-    gf_v = float(np.average(p_v["FTAG"], weights=w_v)) if not p_v.empty else media_a
-    gc_v = float(np.average(p_v["FTHG"], weights=w_v)) if not p_v.empty else media_h
+    mult_l = 1.0 + (peso_forma_pct / 100.0) * (((gf_l_r or media_h) - (gc_l_r or media_a)) * 0.12)
+    mult_v = 1.0 + (peso_forma_pct / 100.0) * (((gf_v_r or media_a) - (gc_v_r or media_h)) * 0.12)
 
-    lam_loc = float(np.clip((0.65 * (0.55 * gf_l + 0.45 * gc_v) + 0.35 * xg_mkt_l) * mult_h_l, 0.35, 3.30))
-    lam_vis = float(np.clip((0.65 * (0.55 * gf_v + 0.45 * gc_l) + 0.35 * xg_mkt_v) * mult_h_v, 0.30, 3.20))
+    lam_loc = float(np.clip((0.65 * (0.55 * (gf_l_r or media_h) + 0.45 * (gc_v_r or media_h)) + 0.35 * xg_mkt_l) * mult_l, 0.35, 3.30))
+    lam_vis = float(np.clip((0.65 * (0.55 * (gf_v_r or media_a) + 0.45 * (gc_l_r or media_a)) + 0.35 * xg_mkt_v) * mult_v, 0.30, 3.20))
 
     mat = aplicar_dixon_coles(np.array([[poisson.pmf(i, lam_loc) * poisson.pmf(j, lam_vis) for j in range(9)] for i in range(9)]), lam_loc, lam_vis)
     prob_1, prob_x, prob_2 = float(np.sum(np.tril(mat, -1))), float(np.sum(np.diag(mat))), float(np.sum(np.triu(mat, 1)))
@@ -623,57 +636,72 @@ if deporte_activo.startswith("⚽"):
     prob_btts_no = float(np.sum(mat[0, :]) + np.sum(mat[:, 0]) - mat[0, 0])
     prob_btts_si = 1.0 - prob_btts_no
 
-    tiene_t = ('HS' in df_csv.columns and 'AS' in df_csv.columns and not p_l.empty and not p_v.empty)
-    sh_l = float(0.55 * p_l['HS'].mean() + 0.45 * p_v['HS'].mean()) if tiene_t else 12.5
-    sh_v = float(0.55 * p_v['AS'].mean() + 0.45 * p_l['AS'].mean()) if tiene_t else 11.0
-    sot_l = float(0.55 * p_l['HST'].mean() + 0.45 * p_v['HST'].mean()) if (tiene_t and 'HST' in df_csv.columns) else 4.3
-    sot_v = float(0.55 * p_v['AST'].mean() + 0.45 * p_l['AST'].mean()) if (tiene_t and 'AST' in df_csv.columns) else 3.8
-    cor_l = float(0.55 * p_l['HC'].mean() + 0.45 * p_v['HC'].mean()) if (tiene_t and 'HC' in df_csv.columns) else 5.2
-    cor_v = float(0.55 * p_v['AC'].mean() + 0.45 * p_l['AC'].mean()) if (tiene_t and 'AC' in df_csv.columns) else 4.5
-    lam_cor_1t = (cor_l + cor_v) * 0.48
-    tarj_esp = float(p_l['HY'].mean() + p_v['AY'].mean()) if (tiene_t and 'HY' in df_csv.columns) else 4.2
+    logos_fut = obtener_logos_futbol_multiliga()
+    logo_l, fb_l = buscar_logo_equipo(eq_l, logos_fut, "#ff6b00")
+    logo_v, fb_v = buscar_logo_equipo(eq_v, logos_fut, "#38bdf8")
 
-    p_ov_cor = float(1.0 - norm.cdf(linea_cor, loc=cor_l + cor_v, scale=3.65))
-    p_ov_cor_1t = float(1.0 - norm.cdf(linea_cor_1t, loc=lam_cor_1t, scale=2.45))
-    p_ov_cor_l = float(1.0 - norm.cdf(linea_cor_l, loc=cor_l, scale=2.35))
-    p_ov_cor_v = float(1.0 - norm.cdf(linea_cor_v, loc=cor_v, scale=2.15))
-    p_ov_tiros = float(1.0 - norm.cdf(linea_tiros, loc=sh_l + sh_v, scale=5.2))
-    p_ov_arco = float(1.0 - norm.cdf(linea_arco, loc=sot_l + sot_v, scale=3.1))
-    p_ov_tarj = float(1.0 - sum(poisson.pmf(k, max(tarj_esp, 0.5)) for k in range(int(linea_tarj) + 1)))
+    # Resumen superior de promedios reales (0 estimación)
+    fmt = lambda v: f"{v:.2f}" if v is not None else "N/D"
+    r1, r2, r3, r4, r5 = st.columns(5)
+    r1.metric("⚽ Goles A/R (L | V)", f"{fmt(gf_l_r)}/{fmt(gc_l_r)} | {fmt(gf_v_r)}/{fmt(gc_v_r)}")
+    r2.metric("⛳ Córners F/R (L | V)", f"{fmt(cor_l_r)}/{fmt(cor_l_c)} | {fmt(cor_v_r)}/{fmt(cor_v_c)}")
+    r3.metric("🎯 Tiros Tot. (L | V)", f"{fmt(sh_l_r)} | {fmt(sh_v_r)}")
+    r4.metric("🥅 Tiros Arco (L | V)", f"{fmt(sot_l_r)} | {fmt(sot_v_r)}")
+    r5.metric("🟨 Amarillas (L | V)", f"{fmt(tar_l_r)} | {fmt(tar_v_r)}")
 
-    fb_l, fb_v = generar_escudo_svg_data_uri(eq_l, "#ff6b00"), generar_escudo_svg_data_uri(eq_v, "#38bdf8")
-    renderizar_hero_card_deporte(eq_l, eq_v, fb_l, fb_l, fb_v, fb_v, liga_sel, f"{lam_loc:.2f} — {lam_vis:.2f}", f"Hist. ({peso_hist_pct}%): {txt_h_l} | {txt_h_v}", prob_1, prob_x, prob_2)
+    renderizar_hero_card(eq_l, eq_v, logo_l, fb_l, logo_v, fb_v, liga_sel, f"{lam_loc:.2f} — {lam_vis:.2f}", f"H2H misma localía/visita: {len(h2h_df)} PJ | Peso Forma: {peso_forma_pct}%")
+
+    cor_tot_r = (cor_l_r or 0.0) + (cor_v_r or 0.0)
+    cor_1t_r = cor_tot_r * 0.48
+    tiros_tot_r = (sh_l_r or 0.0) + (sh_v_r or 0.0)
+    arco_tot_r = (sot_l_r or 0.0) + (sot_v_r or 0.0)
+    tarj_tot_r = (tar_l_r or 0.0) + (tar_v_r or 0.0)
+
+    p_ov_cor = float(1.0 - norm.cdf(linea_cor, loc=cor_tot_r, scale=3.65)) if cor_tot_r > 0 else 0.0
+    p_ov_cor_1t = float(1.0 - norm.cdf(linea_cor_1t, loc=cor_1t_r, scale=2.45)) if cor_1t_r > 0 else 0.0
+    p_ov_cor_l = float(1.0 - norm.cdf(linea_cor_l, loc=cor_l_r or 0.0, scale=2.35)) if (cor_l_r or 0.0) > 0 else 0.0
+    p_ov_cor_v = float(1.0 - norm.cdf(linea_cor_v, loc=cor_v_r or 0.0, scale=2.15)) if (cor_v_r or 0.0) > 0 else 0.0
+    p_ov_tiros = float(1.0 - norm.cdf(linea_tiros, loc=tiros_tot_r, scale=5.2)) if tiros_tot_r > 0 else 0.0
+    p_ov_arco = float(1.0 - norm.cdf(linea_arco, loc=arco_tot_r, scale=3.1)) if arco_tot_r > 0 else 0.0
+    p_ov_tarj = float(1.0 - sum(poisson.pmf(k, max(tarj_tot_r, 0.5)) for k in range(int(linea_tarj) + 1))) if tarj_tot_r > 0 else 0.0
 
     candidatos = [
-        (f"1X2: Gana {eq_l}", prob_1, cuota_1, f"{txt_h_l} y proyección {lam_loc:.2f}."),
-        (f"1X2: Gana {eq_v}", prob_2, cuota_2, f"{txt_h_v} y proyección {lam_vis:.2f}."),
-        ("Goles: Over 2.5", prob_o25, cuota_o25, f"Total esperado {lam_loc+lam_vis:.2f}."),
+        (f"1X2: Gana {eq_l}", prob_1, cuota_1, f"Goles reales {fmt(gf_l_r)}/{fmt(gc_l_r)} en casa."),
+        (f"1X2: Gana {eq_v}", prob_2, cuota_2, f"Goles reales {fmt(gf_v_r)}/{fmt(gc_v_r)} de visita."),
+        ("Goles: Over 2.5", prob_o25, cuota_o25, f"Proyección {lam_loc+lam_vis:.2f} goles."),
         ("Goles: Under 2.5", prob_u25, cuota_u25, f"Control defensivo ({lam_loc+lam_vis:.2f})."),
-        ("BTTS: SÍ", prob_btts_si, cuota_btts_si, "Cruce anotador/concedido favorable."),
-        ("BTTS: NO", prob_btts_no, cuota_btts_no, "Riesgo de portería a cero."),
-        (f"Córners 1T: Over {linea_cor_1t}", p_ov_cor_1t, cuota_cor_1t, f"Ritmo 1T {lam_cor_1t:.1f}."),
-        (f"Córners FT: Over {linea_cor}", p_ov_cor, cuota_cor, f"Total {cor_l+cor_v:.1f} córners."),
-        (f"Córners {eq_l}: Over {linea_cor_l}", p_ov_cor_l, cuota_cor_l, f"Local {cor_l:.1f} córners."),
-        (f"Córners {eq_v}: Over {linea_cor_v}", p_ov_cor_v, cuota_cor_v, f"Visita {cor_v:.1f} córners."),
-        (f"Tiros Totales: Over {linea_tiros}", p_ov_tiros, cuota_tiros, f"Total {sh_l+sh_v:.1f} tiros."),
-        (f"Tiros al Arco: Over {linea_arco}", p_ov_arco, cuota_arco, f"Total {sot_l+sot_v:.1f} al arco."),
-        (f"Tarjetas: Over {linea_tarj}", p_ov_tarj, cuota_tarj, f"Media {tarj_esp:.1f} tarjetas.")
+        ("BTTS: SÍ", prob_btts_si, cuota_btts_si, "Cruce anotador/recibido."),
+        ("BTTS: NO", prob_btts_no, cuota_btts_no, "Portería a cero probable."),
+        (f"Córners 1T: Over {linea_cor_1t}", p_ov_cor_1t, cuota_cor_1t, f"Referencia real 1T: {cor_1t_r:.1f}."),
+        (f"Córners FT: Over {linea_cor}", p_ov_cor, cuota_cor, f"Córners reales: {cor_tot_r:.1f}."),
+        (f"Córners {eq_l}: Over {linea_cor_l}", p_ov_cor_l, cuota_cor_l, f"Córners reales local: {fmt(cor_l_r)}."),
+        (f"Córners {eq_v}: Over {linea_cor_v}", p_ov_cor_v, cuota_cor_v, f"Córners reales visita: {fmt(cor_v_r)}."),
+        (f"Tiros Totales: Over {linea_tiros}", p_ov_tiros, cuota_tiros, f"Tiros reales: {tiros_tot_r:.1f}."),
+        (f"Tiros al Arco: Over {linea_arco}", p_ov_arco, cuota_arco, f"Arco real: {arco_tot_r:.1f}."),
+        (f"Tarjetas: Over {linea_tarj}", p_ov_tarj, cuota_tarj, f"Amarillas reales: {tarj_tot_r:.1f}.")
     ]
     renderizar_top3_condicionado(candidatos, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
 
     col_t1, col_t2 = st.columns(2)
+    ren_cols = {"Date": "Fecha", "HomeTeam": "Local", "AwayTeam": "Visita", "FTHG": "Goles Local", "FTAG": "Goles Visita", "HS": "Tiros Local", "AS": "Tiros Visita", "HST": "Arco Local", "AST": "Arco Visita", "HC": "Córners Local", "AC": "Córners Visita", "HY": "Amarillas Local", "AY": "Amarillas Visita", "HR": "Rojas Local", "AR": "Rojas Visita"}
     with col_t1:
-        st.markdown(f"**🏠 Últimos 5 de {eq_l} en CASA**")
+        st.markdown(f"**🏠 Últimos 5 de {eq_l} como Local**")
         if not p_l.empty:
-            st.dataframe(p_l[["Date", "AwayTeam", "FTHG", "FTAG", "HC", "AC", "HS", "HST"]].rename(columns={"Date": "Fecha", "AwayTeam": "Rival", "FTHG": "GF", "FTAG": "GC"}), use_container_width=True, hide_index=True)
+            cols_l = [c for c in ["Date", "AwayTeam", "FTHG", "FTAG", "HC", "AC", "HS", "HST", "HY"] if c in p_l.columns]
+            st.dataframe(p_l[cols_l].rename(columns=ren_cols), use_container_width=True, hide_index=True)
     with col_t2:
-        st.markdown(f"**✈️ Últimos 5 de {eq_v} de VISITA**")
+        st.markdown(f"**✈️ Últimos 5 de {eq_v} como Visita**")
         if not p_v.empty:
-            st.dataframe(p_v[["Date", "HomeTeam", "FTAG", "FTHG", "AC", "HC", "AS", "AST"]].rename(columns={"Date": "Fecha", "HomeTeam": "Rival", "FTAG": "GF", "FTHG": "GC"}), use_container_width=True, hide_index=True)
+            cols_v = [c for c in ["Date", "HomeTeam", "FTAG", "FTHG", "AC", "HC", "AS", "AST", "AY"] if c in p_v.columns]
+            st.dataframe(p_v[cols_v].rename(columns=ren_cols), use_container_width=True, hide_index=True)
+    if not h2h_df.empty:
+        st.markdown(f"**⚔️ H2H Directo ({eq_l} Local vs. {eq_v} Visita)**")
+        cols_h = [c for c in ["Date", "FTHG", "FTAG", "HC", "AC", "HY", "AY"] if c in h2h_df.columns]
+        st.dataframe(h2h_df[cols_h].rename(columns=ren_cols), use_container_width=True, hide_index=True)
 
-    df_merc = construir_tabla_mercados_kelly(candidatos, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    sel = renderizar_tabla_con_check_bitacora(df_merc, "Mercado", f"ed_fut_{eq_l}_{eq_v}")
-    renderizar_validador_envio_bitacora(sel, "⚽ Fútbol", f"{eq_l} vs {eq_v}", banca_usuario, f"fut_{eq_l}_{eq_v}", aplicar_impuesto_sri)
+    df_merc = construir_tabla_mercados(candidatos, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+    sel = renderizar_tabla_bitacora_check(df_merc, "Mercado", f"ed_fut_{eq_l}_{eq_v}")
+    renderizar_validador_bitacora(sel, "⚽ Fútbol", f"{eq_l} vs {eq_v}", banca_usuario, f"fut_{eq_l}_{eq_v}", aplicar_impuesto_sri)
 
 # ==============================================================================
 # 2. HOCKEY (NHL)
@@ -696,13 +724,8 @@ elif deporte_activo.startswith("🏒"):
     st_l = stats_nhl.get(nh_l, {"home_gf_pg": 3.1, "home_ga_pg": 2.9})
     st_v = stats_nhl.get(nh_v, {"road_gf_pg": 2.9, "road_ga_pg": 3.1})
 
-    r_l_cnt = sum(1 for _, r in df_nh_l.iterrows() if r["GF"] > r["GC"]) if not df_nh_l.empty else 2
-    r_v_cnt = sum(1 for _, r in df_nh_v.iterrows() if r["GF"] > r["GC"]) if not df_nh_v.empty else 2
-    mult_nh_l = float(np.clip(1.0 + ((r_l_cnt - 2.5) * 0.03 * (peso_hist_pct / 10.0)), 0.90, 1.12))
-    mult_nh_v = float(np.clip(1.0 + ((r_v_cnt - 2.5) * 0.03 * (peso_hist_pct / 10.0)), 0.90, 1.12))
-
-    lam_nh_l = float(np.clip(((st_l["home_gf_pg"] + st_v["road_ga_pg"]) / 2.0) * mult_nh_l, 1.2, 5.2))
-    lam_nh_v = float(np.clip(((st_v["road_gf_pg"] + st_l["home_ga_pg"]) / 2.0) * mult_nh_v, 1.2, 5.2))
+    lam_nh_l = float(np.clip(((st_l["home_gf_pg"] + st_v["road_ga_pg"]) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.2), 1.2, 5.2))
+    lam_nh_v = float(np.clip(((st_v["road_gf_pg"] + st_l["home_ga_pg"]) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.2), 1.2, 5.2))
     mat_nh = np.array([[poisson.pmf(i, lam_nh_l) * poisson.pmf(j, lam_nh_v) for j in range(12)] for i in range(12)])
     p_reg_l, p_emp = float(np.sum(np.tril(mat_nh, -1))), float(np.sum(np.diag(mat_nh)))
     p_ml_l = float(np.clip(p_reg_l + p_emp * (lam_nh_l / max(lam_nh_l + lam_nh_v, 0.1)), 0.05, 0.95))
@@ -711,18 +734,22 @@ elif deporte_activo.startswith("🏒"):
 
     logo_l, fb_l = buscar_logo_equipo(nh_l, logos_nhl, "#ff6b00")
     logo_v, fb_v = buscar_logo_equipo(nh_v, logos_nhl, "#38bdf8")
-    renderizar_hero_card_deporte(nh_l, nh_v, logo_l, fb_l, logo_v, fb_v, "🏒 NHL", f"{lam_nh_l:.2f} — {lam_nh_v:.2f}", f"Hist. ({peso_hist_pct}%): {nh_l} {r_l_cnt}/5 | {nh_v} {r_v_cnt}/5", p_ml_l, None, p_ml_v)
+
+    n1, n2 = st.columns(2)
+    n1.metric("🏒 Goles Casa/Rec (Local)", f"{st_l['home_gf_pg']:.2f} / {st_l['home_ga_pg']:.2f}")
+    n2.metric("🏒 Goles Gira/Rec (Visita)", f"{st_v['road_gf_pg']:.2f} / {st_v['road_ga_pg']:.2f}")
+    renderizar_hero_card(nh_l, nh_v, logo_l, fb_l, logo_v, fb_v, "🏒 NHL", f"{lam_nh_l:.2f} — {lam_nh_v:.2f}", f"Peso Forma: {peso_forma_pct}%")
 
     cand_nhl = [
-        (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Racha local {r_l_cnt}/5 y cruce {lam_nh_l:.2f}."),
-        (f"Moneyline: {nh_v}", p_ml_v, c_ml_v, f"Racha visita {r_v_cnt}/5 y cruce {lam_nh_v:.2f}."),
+        (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Cruce real {lam_nh_l:.2f}."),
+        (f"Moneyline: {nh_v}", p_ml_v, c_ml_v, f"Cruce real {lam_nh_v:.2f}."),
         ("Total: Over 6.0 Goles", p_ov_nhl, c_ov_nhl, f"Ritmo {lam_nh_l+lam_nh_v:.2f} + OT."),
         ("Total: Under 6.0 Goles", 1.0 - p_ov_nhl, c_un_nhl, f"Cruce defensivo {lam_nh_l+lam_nh_v:.2f}.")
     ]
     renderizar_top3_condicionado(cand_nhl, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    df_nh_m = construir_tabla_mercados_kelly(cand_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    sel_nh = renderizar_tabla_con_check_bitacora(df_nh_m, "Mercado NHL", f"ed_nhl_{nh_l}_{nh_v}")
-    renderizar_validador_envio_bitacora(sel_nh, "🏒 Hockey (NHL)", f"{nh_l} vs {nh_v}", banca_usuario, f"nhl_{nh_l}_{nh_v}", aplicar_impuesto_sri)
+    df_nh_m = construir_tabla_mercados(cand_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+    sel_nh = renderizar_tabla_bitacora_check(df_nh_m, "Mercado NHL", f"ed_nhl_{nh_l}_{nh_v}")
+    renderizar_validador_bitacora(sel_nh, "🏒 Hockey (NHL)", f"{nh_l} vs {nh_v}", banca_usuario, f"nhl_{nh_l}_{nh_v}", aplicar_impuesto_sri)
 
 # ==============================================================================
 # 3. TENIS (ATP / WTA)
@@ -737,9 +764,7 @@ elif deporte_activo.startswith("🎾"):
     ja = st.sidebar.selectbox("Tenista A", jugs, index=0)
     jb = st.sidebar.selectbox("Tenista B", jugs, index=1 if len(jugs) > 1 else 0)
     rk_a, rk_b = cat_ten[ja]["rank"], cat_ten[jb]["rank"]
-    sup_mult = st.sidebar.selectbox("Superficie", ["Hard (1.00x)", "Clay (0.96x)", "Grass (1.04x)"])
-    s_fac = 0.96 if "Clay" in sup_mult else (1.04 if "Grass" in sup_mult else 1.00)
-    p_a = float(np.clip(0.50 + (np.log10(max(rk_b, 1)) - np.log10(max(rk_a, 1))) * (0.22 * (peso_hist_pct / 10.0) + 0.12) * s_fac, 0.12, 0.88))
+    p_a = float(np.clip(0.50 + (np.log10(max(rk_b, 1)) - np.log10(max(rk_a, 1))) * 0.16, 0.12, 0.88))
     p_b = 1.0 - p_a
     c_ta = st.sidebar.number_input(f"Cuota {ja}", 1.01, 20.0, 1.75, 0.05)
     c_tb = st.sidebar.number_input(f"Cuota {jb}", 1.01, 20.0, 2.10, 0.05)
@@ -748,19 +773,19 @@ elif deporte_activo.startswith("🎾"):
     c_un_j = st.sidebar.number_input("Cuota Under Juegos", 1.01, 15.0, 1.90, 0.05)
 
     fb_a, fb_b = generar_avatar_tenista_svg(ja, "#ff6b00"), generar_avatar_tenista_svg(jb, "#38bdf8")
-    renderizar_hero_card_deporte(ja, jb, cat_ten[ja]["foto"] or fb_a, fb_a, cat_ten[jb]["foto"] or fb_b, fb_b, circuito, f"{p_a*100:.1f}% — {p_b*100:.1f}%", f"Rank #{rk_a} vs #{rk_b} • {sup_mult}", p_a, None, p_b, f"#{rk_a}", f"#{rk_b}", es_foto=True)
+    renderizar_hero_card(ja, jb, cat_ten[ja]["foto"] or fb_a, fb_a, cat_ten[jb]["foto"] or fb_b, fb_b, circuito, f"{p_a*100:.1f}% — {p_b*100:.1f}%", f"Ranking oficial: #{rk_a} vs #{rk_b}", es_foto=True)
 
     p_ov_j = float(1.0 - norm.cdf(linea_j, loc=22.4, scale=3.6))
     cand_ten = [
-        (f"Moneyline: {ja}", p_a, c_ta, f"Ranking #{rk_a} vs #{rk_b} en {sup_mult}."),
-        (f"Moneyline: {jb}", p_b, c_tb, f"Ranking #{rk_b} vs #{rk_a} en {sup_mult}."),
-        (f"Juegos: Over {linea_j}", p_ov_j, c_ov_j, "Proyección de partido disputado."),
-        (f"Juegos: Under {linea_j}", 1.0 - p_ov_j, c_un_j, "Control de saque sin sets largos.")
+        (f"Moneyline: {ja}", p_a, c_ta, f"Ranking #{rk_a} vs #{rk_b}."),
+        (f"Moneyline: {jb}", p_b, c_tb, f"Ranking #{rk_b} vs #{rk_a}."),
+        (f"Juegos: Over {linea_j}", p_ov_j, c_ov_j, "Referencia de juegos."),
+        (f"Juegos: Under {linea_j}", 1.0 - p_ov_j, c_un_j, "Referencia de juegos.")
     ]
     renderizar_top3_condicionado(cand_ten, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    df_ten = construir_tabla_mercados_kelly(cand_ten, "Mercado Tenis", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    sel_t = renderizar_tabla_con_check_bitacora(df_ten, "Mercado Tenis", f"ed_ten_{ja}_{jb}")
-    renderizar_validador_envio_bitacora(sel_t, "🎾 Tenis (ATP / WTA)", f"{ja} vs {jb}", banca_usuario, f"ten_{ja}_{jb}", aplicar_impuesto_sri)
+    df_ten = construir_tabla_mercados(cand_ten, "Mercado Tenis", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+    sel_t = renderizar_tabla_bitacora_check(df_ten, "Mercado Tenis", f"ed_ten_{ja}_{jb}")
+    renderizar_validador_bitacora(sel_t, "🎾 Tenis (ATP / WTA)", f"{ja} vs {jb}", banca_usuario, f"ten_{ja}_{jb}", aplicar_impuesto_sri)
 
 # ==============================================================================
 # 4. NBA / 5. NFL / 6. MLB
@@ -784,15 +809,13 @@ else:
     df_ul = extraer_ultimos_espn_condicion(sp_k, lg_k, mapa_ids[u_l], u_l, 5, "HOME")
     df_uv = extraer_ultimos_espn_condicion(sp_k, lg_k, mapa_ids[u_v], u_v, 5, "AWAY")
 
-    pf_l = float(df_ul["PF"].mean()) if not df_ul.empty else def_pts
-    pc_l = float(df_ul["PC"].mean()) if not df_ul.empty else def_pts
-    pf_v = float(df_uv["PF"].mean()) if not df_uv.empty else def_pts
-    pc_v = float(df_uv["PC"].mean()) if not df_uv.empty else def_pts
+    pf_l = float(df_ul["Puntos/Carreras a Favor"].mean()) if not df_ul.empty else def_pts
+    pc_l = float(df_ul["Puntos/Carreras en Contra"].mean()) if not df_ul.empty else def_pts
+    pf_v = float(df_uv["Puntos/Carreras a Favor"].mean()) if not df_uv.empty else def_pts
+    pc_v = float(df_uv["Puntos/Carreras en Contra"].mean()) if not df_uv.empty else def_pts
 
-    r_l_u = sum(1 for _, r in df_ul.iterrows() if r["PF"] > r["PC"]) if not df_ul.empty else 2
-    r_v_u = sum(1 for _, r in df_uv.iterrows() if r["PF"] > r["PC"]) if not df_uv.empty else 2
-    proy_l = ((pf_l + pc_v) / 2.0) * float(np.clip(1.0 + (r_l_u - 2.5) * 0.03 * (peso_hist_pct / 10.0), 0.90, 1.12))
-    proy_v = ((pf_v + pc_l) / 2.0) * float(np.clip(1.0 + (r_v_u - 2.5) * 0.03 * (peso_hist_pct / 10.0), 0.90, 1.12))
+    proy_l = ((pf_l + pc_v) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.1)
+    proy_v = ((pf_v + pc_l) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.1)
     tot_u = proy_l + proy_v
     p_ml_l = float(1.0 - norm.cdf(0.0, loc=proy_l - proy_v, scale=sigma_d))
     p_ml_v = 1.0 - p_ml_l
@@ -805,16 +828,20 @@ else:
 
     logo_l, fb_l = buscar_logo_equipo(u_l, mapa_logos, "#ff6b00")
     logo_v, fb_v = buscar_logo_equipo(u_v, mapa_logos, "#38bdf8")
-    renderizar_hero_card_deporte(u_l, u_v, logo_l, fb_l, logo_v, fb_v, dep_lbl, f"{proy_l:.1f} — {proy_v:.1f}", f"Total Esp.: {tot_u:.1f} • Hist. ({peso_hist_pct}%): {r_l_u}/5 vs {r_v_u}/5", p_ml_l, None, p_ml_v)
+
+    um1, um2 = st.columns(2)
+    um1.metric("📊 Promedio A/R Local", f"{pf_l:.1f} / {pc_l:.1f}")
+    um2.metric("📊 Promedio A/R Visita", f"{pf_v:.1f} / {pc_v:.1f}")
+    renderizar_hero_card(u_l, u_v, logo_l, fb_l, logo_v, fb_v, dep_lbl, f"{proy_l:.1f} — {proy_v:.1f}", f"Total real proyectado: {tot_u:.1f}")
 
     p_ov_u = float(1.0 - norm.cdf(linea_u, loc=tot_u, scale=sigma_d * 1.12))
     cand_u = [
-        (f"Moneyline: {u_l}", p_ml_l, c_ml_l, f"Cruce {pf_l:.1f} PF vs {pc_v:.1f} PC y racha {r_l_u}/5."),
-        (f"Moneyline: {u_v}", p_ml_v, c_ml_v, f"Cruce {pf_v:.1f} PF vs {pc_l:.1f} PC y racha {r_v_u}/5."),
-        (f"Total: Over {linea_u}", p_ov_u, c_ov_u, f"Proyección {tot_u:.1f}."),
-        (f"Total: Under {linea_u}", 1.0 - p_ov_u, c_un_u, f"Proyección {tot_u:.1f}.")
+        (f"Moneyline: {u_l}", p_ml_l, c_ml_l, f"Promedio real {pf_l:.1f} vs {pc_v:.1f}."),
+        (f"Moneyline: {u_v}", p_ml_v, c_ml_v, f"Promedio real {pf_v:.1f} vs {pc_l:.1f}."),
+        (f"Total: Over {linea_u}", p_ov_u, c_ov_u, f"Total {tot_u:.1f}."),
+        (f"Total: Under {linea_u}", 1.0 - p_ov_u, c_un_u, f"Total {tot_u:.1f}.")
     ]
     renderizar_top3_condicionado(cand_u, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    df_u_m = construir_tabla_mercados_kelly(cand_u, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    sel_u = renderizar_tabla_con_check_bitacora(df_u_m, "Mercado", f"ed_{sp_k}_{u_l}_{u_v}")
-    renderizar_validador_envio_bitacora(sel_u, dep_lbl, f"{u_l} vs {u_v}", banca_usuario, f"{sp_k}_{u_l}_{u_v}", aplicar_impuesto_sri)
+    df_u_m = construir_tabla_mercados(cand_u, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+    sel_u = renderizar_tabla_bitacora_check(df_u_m, "Mercado", f"ed_{sp_k}_{u_l}_{u_v}")
+    renderizar_validador_bitacora(sel_u, dep_lbl, f"{u_l} vs {u_v}", banca_usuario, f"{sp_k}_{u_l}_{u_v}", aplicar_impuesto_sri)
