@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 20.4 | 6 Sports, Strict No-Bet, Streaks & SRI 15%",
+    page_title="Pro Bet Analyzer 20.5 | Full Telemetry, H2H Home/Away, No-Bet & SRI 15%",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -85,7 +85,7 @@ if "bitacora_apuestas" not in st.session_state:
     st.session_state["bitacora_apuestas"] = df_init_b
     st.session_state["modo_persistencia"] = modo_pers_b
 
-# --- ESTILOS CSS EJECUTIVOS Y ALTO CONTRASTE (PC & CELULARES) ---
+# --- ESTILOS CSS EJECUTIVOS Y ALTO CONTRASTE ---
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
@@ -129,8 +129,8 @@ div[data-testid="stMetric"] div[data-testid="stMetricValue"] { color: #ffffff !i
 }
 .hero-grid { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .hero-team { flex: 1; display: flex; flex-direction: column; align-items: center; text-align: center; min-width: 0; }
-.hero-logo { width: 80px; height: 80px; object-fit: contain; margin-bottom: 8px; }
-.hero-photo { width: 86px; height: 86px; border-radius: 50%; object-fit: cover; border: 3px solid #ffffff; margin-bottom: 8px; }
+.hero-logo { width: 82px; height: 82px; object-fit: contain; margin-bottom: 8px; }
+.hero-photo { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; border: 3px solid #ffffff; margin-bottom: 8px; }
 .hero-team-name { font-size: 1.22rem; font-weight: 800; color: #ffffff; line-height: 1.2; }
 .hero-badge-loc { background: rgba(255, 107, 0, 0.22); color: #ff9e44; border: 1px solid rgba(255, 107, 0, 0.45); padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; margin-top: 5px; }
 .hero-badge-vis { background: rgba(56, 189, 248, 0.20); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.40); padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; margin-top: 5px; }
@@ -154,13 +154,13 @@ div[data-testid="stMetric"] div[data-testid="stMetricValue"] { color: #ffffff !i
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 20.4 <span style="color:#ff8c00;">| 6 DEPORTES + NO-BET + SRI 15%</span></h1>
-<p>Fútbol • NHL • Tenis (ATP/WTA) • NBA • NFL • MLB • Rachas H/A • Hándicaps Goles +/-1.5 & +/-2.5 • Bitácora</p>
+<h1>🏆 PRO BET ANALYZER 20.5 <span style="color:#ff8c00;">| FULL TELEMETRY, H2H LOCAL/VISITA & NO-BET</span></h1>
+<p>Córners (FT/1T/Equipo) • Tiros & Arco • Tarjetas • Escudos • Rachas & H2H Local/Visita • SRI 15% EV • Bitácora</p>
 </div>
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# MOTOR MATEMÁTICO: SRI 15%, DE-VIG, RACHAS, HÁNDICAPS Y FILTRO ESTRICTO +EV
+# MOTOR MATEMÁTICO: SRI 15%, DE-VIG, RACHAS, H2H LOCAL/VISITA Y NO-BET
 # ==============================================================================
 def calcular_cuota_neta_sri(cuota_bruta, aplicar_sri=True):
     c_b = max(float(cuota_bruta), 1.01)
@@ -238,21 +238,35 @@ def calcular_racha_historica_condicion(df_hist, equipo, condicion="HOME"):
 
     mult = float(np.clip(1.0 + delta, 0.92, 1.09))
     cond_lbl = "Casa" if condicion == "HOME" else "Visita"
-    racha_txt = f"{invicto} PJ invicto {cond_lbl} ({victorias_rec}G-{empates_rec}E-{derrotas_rec}P ult.5)"
-    return {"racha_txt": racha_txt, "mult_ataque": mult, "invicto_n": invicto, "victorias_n": victorias_rec, "empates_n": empates_rec}
+    return {
+        "racha_txt": f"{invicto} PJ invicto {cond_lbl} ({victorias_rec}G-{empates_rec}E-{derrotas_rec}P ult.5)",
+        "mult_ataque": mult,
+        "invicto_n": invicto,
+        "victorias_n": victorias_rec,
+        "empates_n": empates_rec
+    }
 
-def calcular_prob_handicap_goles_matriz(mat, linea_handicap, lado="LOCAL"):
-    prob = 0.0
-    for i in range(mat.shape[0]):
-        for j in range(mat.shape[1]):
-            diff = (i - j) if lado == "LOCAL" else (j - i)
-            if (diff + linea_handicap) > 0:
-                prob += float(mat[i, j])
-    return float(np.clip(prob, 0.02, 0.98))
+def evaluar_h2h_local_visita(df_hist, eq_loc, eq_vis):
+    """
+    Evalúa enfrentamientos directos previos entre eq_loc (como local) y eq_vis (como visita).
+    Devuelve DataFrame, resumen textual y multiplicadores acotados (máx ~10%).
+    """
+    if df_hist.empty or "HomeTeam" not in df_hist.columns or "AwayTeam" not in df_hist.columns:
+        return pd.DataFrame(), "Sin H2H en la misma condición", 1.0, 1.0
+    h2h_cond = df_hist[(df_hist["HomeTeam"] == eq_loc) & (df_hist["AwayTeam"] == eq_vis)].sort_values("Date").tail(5).copy()
+    if h2h_cond.empty:
+        return pd.DataFrame(), "Sin H2H previo en esta localía/visita", 1.0, 1.0
 
-def cuota_referencia_desde_prob(prob, overround=1.07):
-    p_c = float(np.clip(prob, 0.04, 0.92))
-    return round(float(np.clip(1.0 / (p_c * overround), 1.05, 25.0)), 2)
+    gf_l = float(h2h_cond["FTHG"].mean())
+    gf_v = float(h2h_cond["FTAG"].mean())
+    pts_l = sum(3 if r["FTHG"] > r["FTAG"] else (1 if r["FTHG"] == r["FTAG"] else 0) for _, r in h2h_cond.iterrows())
+    pts_v = sum(3 if r["FTAG"] > r["FTHG"] else (1 if r["FTAG"] == r["FTHG"] else 0) for _, r in h2h_cond.iterrows())
+    max_pts = len(h2h_cond) * 3.0
+    diff_norm = (pts_l - pts_v) / max(max_pts, 1.0)
+    mult_l = float(np.clip(1.0 + diff_norm * 0.10, 0.92, 1.09))
+    mult_v = float(np.clip(1.0 - diff_norm * 0.10, 0.92, 1.09))
+    resumen = f"H2H ({len(h2h_cond)} PJ misma cond.): {eq_loc} {gf_l:.1f}g vs {eq_v} {gf_v:.1f}g"
+    return h2h_cond, resumen, mult_l, mult_v
 
 def calcular_kelly_stake(prob_real, cuota_efectiva, banca_actual, fraccion_kelly, min_prob_pct, min_edge_pct):
     edge = (prob_real * cuota_efectiva) - 1.0
@@ -290,7 +304,7 @@ def buscar_logo_equipo(nombre_club, mapa_logos, color_fallback="#ff6b00"):
     n_low = nombre_club.lower().strip()
     if n_low in mapa_logos:
         return mapa_logos[n_low], fallback
-    palabras = [w for w in re.sub(r'[^a-zA-Z\s]', '', n_low).split() if len(w) > 3]
+    palabras = [w for w in re.sub(r'[^a-zA-Z\s]', '', n_low).split() if len(w) > 3 and w not in ["club", "real", "sport", "united", "city", "deportivo"]]
     for k_map, url_logo in mapa_logos.items():
         if any(p in k_map for p in palabras):
             return url_logo, fallback
@@ -322,11 +336,7 @@ def resaltar_valor(fila):
 def construir_tabla_mercados_kelly(lista_mercados, col_nombre, banca_act, frac_kelly, min_prob, min_edge, aplicar_sri=True):
     filas = []
     for item in lista_mercados:
-        if len(item) == 4:
-            m, p, c, arg = item
-        else:
-            m, p, c = item
-            arg = "Cruce estadístico + mercado"
+        m, p, c, arg = item if len(item) == 4 else (item[0], item[1], item[2], "Cruce estadístico + mercado")
         c_neta = calcular_cuota_neta_sri(c, aplicar_sri)
         prob_min = (1.0 / max(c_neta, 1.01)) * 100.0
         edge_pct = (p * c_neta - 1.0) * 100.0
@@ -363,15 +373,15 @@ def renderizar_top3_jugadas(candidatos, banca_act, frac_kelly, min_prob, min_edg
     if not top_validas:
         st.markdown(
             f'<div class="nobet-card">'
-            f'🛑 <b>NO-BET / SIN RECOMENDACIÓN:</b> Ningún mercado de este enfrentamiento supera simultáneamente '
+            f'🛑 <b>NO-BET / SIN RECOMENDACIÓN:</b> Ningún mercado supera simultáneamente '
             f'Prob. ≥ {min_prob:.1f}%, Edge Neto ≥ {min_edge:.1f}% y Kelly positivo tras '
-            f'{"el 15% SRI" if aplicar_sri else "cuota bruta"}. No se recomienda operar aquí.'
+            f'{"el 15% SRI" if aplicar_sri else "cuota bruta"}. No se recomienda apostar en este cruce.'
             f'</div>',
             unsafe_allow_html=True
         )
         return
 
-    st.markdown(f"### 🥇 Jugadas con Valor Detectado ({len(top_validas)} de máx. 3)")
+    st.markdown(f"### 🥇 Top 3 Jugadas Recomendadas ({len(top_validas)} con valor real)")
     for idx, (_, merc, p_pct, c_b, c_n, edge_p, stk_pct, stk_usd, arg) in enumerate(top_validas, 1):
         st.markdown(
             f'<div class="top3-card">'
@@ -417,10 +427,7 @@ def renderizar_validador_envio_bitacora(selecciones_lista, deporte_etiqueta, par
         st.error(f"⚠️ Máximo 3 selecciones por ticket (marcaste {n_sel}).")
         return
     tipo_tk = "Simple (1 Partido)" if n_sel == 1 else f"Combinada ({n_sel} Partidos)"
-    cuota_comb = 1.0
-    for s in selecciones_lista:
-        cuota_comb *= max(float(s["cuota"]), 1.01)
-    cuota_comb = round(cuota_comb, 2)
+    cuota_comb = round(np.prod([max(float(s["cuota"]), 1.01) for s in selecciones_lista]), 2)
     cuota_neta_tk = calcular_cuota_neta_sri(cuota_comb, aplicar_sri)
     stake_default = max([float(s["stake_sug"]) for s in selecciones_lista] + [round(max(banca_actual * 0.05, 1.0), 2)])
 
@@ -596,7 +603,7 @@ def obtener_rankings_tenis_espn(circuito):
     return cat
 
 # ==============================================================================
-# SIDEBAR: BANCA, SRI 15%, PESO RACHAS Y 6 DEPORTES
+# SIDEBAR: BANCA, SRI 15%, RACHAS / H2H Y 6 DEPORTES
 # ==============================================================================
 st.sidebar.markdown("### 💰 Gestión de Banca (SRI 15% + Kelly)")
 banca_usuario = st.sidebar.number_input("Banca Actual ($ USD)", 1.0, 1000000.0, 26.76, 1.0)
@@ -606,7 +613,7 @@ kelly_opcion = col_k1.selectbox("Fracción Kelly", ["25% (Prudente)", "50% (Medi
 fraccion_kelly_val = 0.25 if "25%" in kelly_opcion else (0.50 if "50%" in kelly_opcion else 0.15)
 min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 62.0, 1.0)
 min_edge_filtro = st.sidebar.slider("Edge Neto Mínimo (%)", 5.0, 25.0, 8.0, 1.0)
-peso_rachas_pct = st.sidebar.slider("📈 Peso Tendencia Histórica / Rachas (%)", 0, 20, 10, 1)
+peso_rachas_pct = st.sidebar.slider("📈 Peso Rachas / H2H Local-Visita (%)", 0, 20, 10, 1)
 mult_racha_factor = peso_rachas_pct / 10.0
 
 st.sidebar.markdown("---")
@@ -625,7 +632,7 @@ with st.expander(f"📒 BITÁCORA PERSISTENTE ({len(st.session_state['bitacora_a
         st.download_button("📥 Descargar CSV", data=df_b_view.to_csv(index=False).encode("utf-8"), file_name="bitacora_pro_bet_analyzer.csv", mime="text/csv")
 
 # ==============================================================================
-# 1. FÚTBOL
+# 1. FÚTBOL (CON CÓRNERS FT/1T/EQUIPO, TIROS, ARCO, TARJETAS, ESCUDOS Y H2H)
 # ==============================================================================
 if deporte_activo.startswith("⚽"):
     cod_temp = obtener_codigo_temporada_dinamico()
@@ -655,13 +662,31 @@ if deporte_activo.startswith("⚽"):
     cuota_o25 = co25.number_input("Over 2.5 Goles", 1.01, 20.0, 1.85, 0.05)
     cuota_u25 = cu25.number_input("Under 2.5 Goles", 1.01, 20.0, 1.95, 0.05)
 
+    with st.sidebar.expander("📏 Cuotas Córners, Tiros, Arco y Tarjetas"):
+        linea_cor = st.number_input("Línea Córners FT", 4.5, 20.5, 8.5, 1.0)
+        cuota_cor = st.number_input("Cuota Over Córners FT", 1.01, 15.0, 1.85, 0.05)
+        linea_cor_1t = st.number_input("Línea Córners 1T", 2.5, 8.5, 4.5, 1.0)
+        cuota_cor_1t = st.number_input("Cuota Over Córners 1T", 1.01, 15.0, 1.90, 0.05)
+        linea_cor_l = st.number_input(f"Córners {eq_l[:10]}", 2.5, 12.5, 5.5, 1.0)
+        cuota_cor_l = st.number_input("Cuota Córners Loc", 1.01, 15.0, 1.85, 0.05)
+        linea_cor_v = st.number_input(f"Córners {eq_v[:10]}", 1.5, 10.5, 4.5, 1.0)
+        cuota_cor_v = st.number_input("Cuota Córners Vis", 1.01, 15.0, 1.90, 0.05)
+        linea_tiros = st.number_input("Línea Tiros Totales", 10.5, 40.5, 24.5, 1.0)
+        cuota_tiros = st.number_input("Cuota Over Tiros", 1.01, 15.0, 1.85, 0.05)
+        linea_arco = st.number_input("Línea Tiros al Arco", 3.5, 20.5, 8.5, 1.0)
+        cuota_arco = st.number_input("Cuota Over Arco", 1.01, 15.0, 1.85, 0.05)
+        linea_tarj = st.number_input("Línea Tarjetas", 1.5, 9.5, 4.5, 1.0)
+        cuota_tarj = st.number_input("Cuota Over Tarjetas", 1.01, 15.0, 1.85, 0.05)
+
     p_l = df_csv[df_csv["HomeTeam"] == eq_l].sort_values("Date").tail(5).copy()
     p_v = df_csv[df_csv["AwayTeam"] == eq_v].sort_values("Date").tail(5).copy()
 
     racha_l = calcular_racha_historica_condicion(df_csv, eq_l, "HOME")
     racha_v = calcular_racha_historica_condicion(df_csv, eq_v, "AWAY")
-    mult_r_l = 1.0 + (racha_l["mult_ataque"] - 1.0) * mult_racha_factor
-    mult_r_v = 1.0 + (racha_v["mult_ataque"] - 1.0) * mult_racha_factor
+    df_h2h, res_h2h, mult_h2h_l, mult_h2h_v = evaluar_h2h_local_visita(df_csv, eq_l, eq_v)
+
+    mult_r_l = 1.0 + ((racha_l["mult_ataque"] - 1.0) + (mult_h2h_l - 1.0) * 0.5) * mult_racha_factor
+    mult_r_v = 1.0 + ((racha_v["mult_ataque"] - 1.0) + (mult_h2h_v - 1.0) * 0.5) * mult_racha_factor
 
     media_h = max(float(df_csv["FTHG"].mean()), 0.8)
     media_a = max(float(df_csv["FTAG"].mean()), 0.8)
@@ -685,54 +710,56 @@ if deporte_activo.startswith("⚽"):
     prob_u25 = float(mat[0,0]+mat[1,0]+mat[0,1]+mat[2,0]+mat[0,2]+mat[1,1])
     prob_o25 = 1.0 - prob_u25
 
-    p_hl_m15 = calcular_prob_handicap_goles_matriz(mat, -1.5, "LOCAL")
-    p_hv_p15 = calcular_prob_handicap_goles_matriz(mat, +1.5, "VISITA")
-    p_hl_p15 = calcular_prob_handicap_goles_matriz(mat, +1.5, "LOCAL")
-    p_hv_m15 = calcular_prob_handicap_goles_matriz(mat, -1.5, "VISITA")
-    p_hl_m25 = calcular_prob_handicap_goles_matriz(mat, -2.5, "LOCAL")
-    p_hv_m25 = calcular_prob_handicap_goles_matriz(mat, -2.5, "VISITA")
+    tiene_t = ('HS' in df_csv.columns and 'AS' in df_csv.columns and not p_l.empty and not p_v.empty)
+    sh_l = float(0.55 * p_l['HS'].mean() + 0.45 * p_v['HS'].mean()) if tiene_t else 12.5
+    sh_v = float(0.55 * p_v['AS'].mean() + 0.45 * p_l['AS'].mean()) if tiene_t else 11.0
+    sot_l = float(0.55 * p_l['HST'].mean() + 0.45 * p_v['HST'].mean()) if (tiene_t and 'HST' in df_csv.columns) else 4.3
+    sot_v = float(0.55 * p_v['AST'].mean() + 0.45 * p_l['AST'].mean()) if (tiene_t and 'AST' in df_csv.columns) else 3.8
+    cor_l = float(0.55 * p_l['HC'].mean() + 0.45 * p_v['HC'].mean()) if (tiene_t and 'HC' in df_csv.columns) else 5.2
+    cor_v = float(0.55 * p_v['AC'].mean() + 0.45 * p_l['AC'].mean()) if (tiene_t and 'AC' in df_csv.columns) else 4.5
+    lam_cor_1t = (cor_l + cor_v) * 0.48
+    tarj_esp = float((p_l['HY'].mean() + p_v['AY'].mean())) if (tiene_t and 'HY' in df_csv.columns) else 4.2
 
-    autollenar_h = st.sidebar.checkbox("⚡ Autollenar cuotas Hándicap de referencia", value=True)
-    with st.sidebar.expander("⚖️ Cuotas Hándicaps Goles (+/-1.5 & +/-2.5)", expanded=False):
-        c_hl_m15 = st.number_input(f"{eq_l} -1.5", 1.01, 30.0, cuota_referencia_desde_prob(p_hl_m15) if autollenar_h else 3.40, 0.05)
-        c_hv_p15 = st.number_input(f"{eq_v} +1.5", 1.01, 30.0, cuota_referencia_desde_prob(p_hv_p15) if autollenar_h else 1.32, 0.05)
-        c_hl_p15 = st.number_input(f"{eq_l} +1.5", 1.01, 30.0, cuota_referencia_desde_prob(p_hl_p15) if autollenar_h else 1.25, 0.05)
-        c_hv_m15 = st.number_input(f"{eq_v} -1.5", 1.01, 30.0, cuota_referencia_desde_prob(p_hv_m15) if autollenar_h else 3.90, 0.05)
-        c_hl_m25 = st.number_input(f"{eq_l} -2.5", 1.01, 40.0, cuota_referencia_desde_prob(p_hl_m25) if autollenar_h else 5.50, 0.05)
-        c_hv_m25 = st.number_input(f"{eq_v} -2.5", 1.01, 40.0, cuota_referencia_desde_prob(p_hv_m25) if autollenar_h else 6.20, 0.05)
+    p_ov_cor = float(1.0 - norm.cdf(linea_cor, loc=cor_l + cor_v, scale=3.65))
+    p_ov_cor_1t = float(1.0 - norm.cdf(linea_cor_1t, loc=lam_cor_1t, scale=2.45))
+    p_ov_cor_l = float(1.0 - norm.cdf(linea_cor_l, loc=cor_l, scale=2.35))
+    p_ov_cor_v = float(1.0 - norm.cdf(linea_cor_v, loc=cor_v, scale=2.15))
+    p_ov_tiros = float(1.0 - norm.cdf(linea_tiros, loc=sh_l + sh_v, scale=5.2))
+    p_ov_arco = float(1.0 - norm.cdf(linea_arco, loc=sot_l + sot_v, scale=3.1))
+    p_ov_tarj = float(1.0 - sum(poisson.pmf(k, max(tarj_esp, 0.5)) for k in range(int(linea_tarj) + 1)))
 
     fb_l, fb_v = generar_escudo_svg_data_uri(eq_l, "#ff6b00"), generar_escudo_svg_data_uri(eq_v, "#38bdf8")
-    renderizar_hero_card_deporte(eq_l, eq_v, fb_l, fb_l, fb_v, fb_v, liga_sel, f"{lam_loc:.2f} — {lam_vis:.2f}", f"Rachas ({peso_rachas_pct}%): {racha_l['racha_txt']} | {racha_v['racha_txt']}", prob_1, prob_x, prob_2)
+    renderizar_hero_card_deporte(eq_l, eq_v, fb_l, fb_l, fb_v, fb_v, liga_sel, f"{lam_loc:.2f} — {lam_vis:.2f}", f"{res_h2h} | {racha_l['racha_txt']}", prob_1, prob_x, prob_2)
 
-    st.markdown("### 📋 Últimos 5 Partidos Respetando Localía y Visita")
+    st.markdown("### 📋 Últimos 5 Partidos (Localía/Visita) y H2H Directo")
     col_t1, col_t2 = st.columns(2)
     with col_t1:
         st.markdown(f"**🏠 {eq_l} (Últimos 5 en CASA)**")
         if not p_l.empty:
-            t_l = p_l[["Date", "AwayTeam", "FTHG", "FTAG"]].copy()
-            t_l["Res"] = np.where(t_l["FTHG"] > t_l["FTAG"], "✅ V", np.where(t_l["FTHG"] == t_l["FTAG"], "🤝 E", "❌ D"))
-            st.dataframe(t_l.rename(columns={"Date": "Fecha", "AwayTeam": "Rival", "FTHG": "GF", "FTAG": "GC"}), use_container_width=True, hide_index=True)
+            st.dataframe(p_l[["Date", "AwayTeam", "FTHG", "FTAG", "HC", "AC", "HS", "HST"]].rename(columns={"Date": "Fecha", "AwayTeam": "Rival", "FTHG": "GF", "FTAG": "GC"}), use_container_width=True, hide_index=True)
     with col_t2:
         st.markdown(f"**✈️ {eq_v} (Últimos 5 de VISITA)**")
         if not p_v.empty:
-            t_v = p_v[["Date", "HomeTeam", "FTAG", "FTHG"]].copy()
-            t_v["Res"] = np.where(t_v["FTAG"] > t_v["FTHG"], "✅ V", np.where(t_v["FTAG"] == t_v["FTHG"], "🤝 E", "❌ D"))
-            st.dataframe(t_v.rename(columns={"Date": "Fecha", "HomeTeam": "Rival", "FTAG": "GF", "FTHG": "GC"}), use_container_width=True, hide_index=True)
+            st.dataframe(p_v[["Date", "HomeTeam", "FTAG", "FTHG", "AC", "HC", "AS", "AST"]].rename(columns={"Date": "Fecha", "HomeTeam": "Rival", "FTAG": "GF", "FTHG": "GC"}), use_container_width=True, hide_index=True)
+    if not df_h2h.empty:
+        st.markdown(f"**⚔️ Enfrentamientos Previos ({eq_l} Local vs. {eq_v} Visita)**")
+        st.dataframe(df_h2h[["Date", "FTHG", "FTAG", "HC", "AC"]].rename(columns={"Date": "Fecha", "FTHG": "Goles Loc", "FTAG": "Goles Vis"}), use_container_width=True, hide_index=True)
 
-    candidatos_top3 = [
-        (f"1X2: Gana {eq_l}", prob_1, cuota_1, f"{racha_l['racha_txt']} y proyección {lam_loc:.2f} vs {lam_vis:.2f}."),
-        (f"1X2: Gana {eq_v}", prob_2, cuota_2, f"{racha_v['racha_txt']} y proyección {lam_vis:.2f} vs {lam_loc:.2f}."),
-        ("Goles: Over 2.5", prob_o25, cuota_o25, f"Suma esperada {lam_loc+lam_vis:.2f} goles con ajuste Dixon-Coles."),
-        ("Goles: Under 2.5", prob_u25, cuota_u25, f"Control defensivo esperado ({lam_loc+lam_vis:.2f} goles totales)."),
-        (f"Hándicap Goles: {eq_l} -1.5", p_hl_m15, c_hl_m15, f"Ventaja de ≥2 goles estimada en {p_hl_m15*100:.1f}%."),
-        (f"Hándicap Goles: {eq_v} +1.5", p_hv_p15, c_hv_p15, f"Respaldo de racha {racha_v['racha_txt']} con +1.5 goles."),
-        (f"Hándicap Goles: {eq_l} +1.5", p_hl_p15, c_hl_p15, f"Respaldo de racha {racha_l['racha_txt']} con +1.5 goles."),
-        (f"Hándicap Goles: {eq_v} -1.5", p_hv_m15, c_hv_m15, f"Ventaja de ≥2 goles de visita en {p_hv_m15*100:.1f}%."),
-        (f"Hándicap Goles: {eq_l} -2.5", p_hl_m25, c_hl_m25, f"Escenario de goleada local en {p_hl_m25*100:.1f}%."),
-        (f"Hándicap Goles: {eq_v} -2.5", p_hv_m25, c_hv_m25, f"Escenario de goleada visitante en {p_hv_m25*100:.1f}%.")
+    candidatos = [
+        (f"1X2: Gana {eq_l}", prob_1, cuota_1, f"{racha_l['racha_txt']} y {res_h2h}."),
+        (f"1X2: Gana {eq_v}", prob_2, cuota_2, f"{racha_v['racha_txt']} y {res_h2h}."),
+        ("Goles: Over 2.5", prob_o25, cuota_o25, f"Proyección {lam_loc+lam_vis:.2f} goles con Dixon-Coles."),
+        ("Goles: Under 2.5", prob_u25, cuota_u25, f"Control defensivo ({lam_loc+lam_vis:.2f} goles)."),
+        (f"Córners 1T: Over {linea_cor_1t}", p_ov_cor_1t, cuota_cor_1t, f"Ritmo 1T esperado {lam_cor_1t:.1f} córners."),
+        (f"Córners FT: Over {linea_cor}", p_ov_cor, cuota_cor, f"Cruce generados/concedidos: {cor_l+cor_v:.1f} córners."),
+        (f"Córners {eq_l}: Over {linea_cor_l}", p_ov_cor_l, cuota_cor_l, f"Proyección local {cor_l:.1f} córners."),
+        (f"Córners {eq_v}: Over {linea_cor_v}", p_ov_cor_v, cuota_cor_v, f"Proyección visita {cor_v:.1f} córners."),
+        (f"Tiros Totales: Over {linea_tiros}", p_ov_tiros, cuota_tiros, f"Volumen cruzado {sh_l+sh_v:.1f} tiros."),
+        (f"Tiros al Arco: Over {linea_arco}", p_ov_arco, cuota_arco, f"Remates a puerta esperados {sot_l+sot_v:.1f}."),
+        (f"Tarjetas: Over {linea_tarj}", p_ov_tarj, cuota_tarj, f"Media disciplinaria {tarj_esp:.1f} tarjetas.")
     ]
-    renderizar_top3_jugadas(candidatos_top3, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
-    df_merc = construir_tabla_mercados_kelly(candidatos_top3, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+    renderizar_top3_jugadas(candidatos, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
+    df_merc = construir_tabla_mercados_kelly(candidatos, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
     sel = renderizar_tabla_con_check_bitacora(df_merc, "Mercado", f"ed_fut_{eq_l}_{eq_v}")
     renderizar_validador_envio_bitacora(sel, "⚽ Fútbol", f"{eq_l} vs {eq_v}", banca_usuario, f"fut_{eq_l}_{eq_v}", aplicar_impuesto_sri)
 
@@ -747,7 +774,6 @@ elif deporte_activo.startswith("🏒"):
     eqs_nhl = sorted(list(mapa_nhl.keys()))
     nh_l = st.sidebar.selectbox("🏠 Local NHL", eqs_nhl, index=0)
     nh_v = st.sidebar.selectbox("✈️ Visita NHL", eqs_nhl, index=1 if len(eqs_nhl) > 1 else 0)
-
     c_ml_l = st.sidebar.number_input("ML Local (inc. OT)", 1.01, 15.0, 1.85, 0.05)
     c_ml_v = st.sidebar.number_input("ML Visita (inc. OT)", 1.01, 15.0, 1.98, 0.05)
     c_ov_nhl = st.sidebar.number_input("Over 6.0 Goles", 1.01, 15.0, 1.88, 0.05)
@@ -755,36 +781,18 @@ elif deporte_activo.startswith("🏒"):
 
     df_nh_l = extraer_ultimos5_nhl_condicion(mapa_nhl[nh_l], "HOME")
     df_nh_v = extraer_ultimos5_nhl_condicion(mapa_nhl[nh_v], "AWAY")
-
     st_l = stats_nhl.get(nh_l, {"home_gf_pg": 3.1, "home_ga_pg": 2.9})
     st_v = stats_nhl.get(nh_v, {"road_gf_pg": 2.9, "road_ga_pg": 3.1})
 
     r_l_cnt = sum(1 for _, r in df_nh_l.iterrows() if r["GF"] > r["GC"]) if not df_nh_l.empty else 2
     r_v_cnt = sum(1 for _, r in df_nh_v.iterrows() if r["GF"] > r["GC"]) if not df_nh_v.empty else 2
-    mult_nh_l = 1.0 + ((r_l_cnt - 2.5) * 0.025 * mult_racha_factor)
-    mult_nh_v = 1.0 + ((r_v_cnt - 2.5) * 0.025 * mult_racha_factor)
-
-    lam_nh_l = float(np.clip(((st_l["home_gf_pg"] + st_v["road_ga_pg"]) / 2.0) * mult_nh_l, 1.2, 5.2))
-    lam_nh_v = float(np.clip(((st_v["road_gf_pg"] + st_l["home_ga_pg"]) / 2.0) * mult_nh_v, 1.2, 5.2))
+    lam_nh_l = float(np.clip(((st_l["home_gf_pg"] + st_v["road_ga_pg"]) / 2.0) * (1.0 + (r_l_cnt - 2.5) * 0.025 * mult_racha_factor), 1.2, 5.2))
+    lam_nh_v = float(np.clip(((st_v["road_gf_pg"] + st_l["home_ga_pg"]) / 2.0) * (1.0 + (r_v_cnt - 2.5) * 0.025 * mult_racha_factor), 1.2, 5.2))
     mat_nh = np.array([[poisson.pmf(i, lam_nh_l) * poisson.pmf(j, lam_nh_v) for j in range(12)] for i in range(12)])
-
-    p_reg_l = float(np.sum(np.tril(mat_nh, -1)))
-    p_emp = float(np.sum(np.diag(mat_nh)))
+    p_reg_l, p_emp = float(np.sum(np.tril(mat_nh, -1))), float(np.sum(np.diag(mat_nh)))
     p_ml_l = float(np.clip(p_reg_l + p_emp * (lam_nh_l / max(lam_nh_l + lam_nh_v, 0.1)), 0.05, 0.95))
     p_ml_v = 1.0 - p_ml_l
     p_ov_nhl = float(1.0 - sum(poisson.pmf(k, lam_nh_l + lam_nh_v + p_emp) for k in range(7)))
-    p_un_nhl = 1.0 - p_ov_nhl
-
-    p_l_m15 = calcular_prob_handicap_goles_matriz(mat_nh, -1.5, "LOCAL")
-    p_v_p15 = calcular_prob_handicap_goles_matriz(mat_nh, +1.5, "VISITA")
-    p_l_m25 = calcular_prob_handicap_goles_matriz(mat_nh, -2.5, "LOCAL")
-    p_v_m25 = calcular_prob_handicap_goles_matriz(mat_nh, -2.5, "VISITA")
-
-    autollenar_nhl = st.sidebar.checkbox("⚡ Autollenar Puck Lines de referencia", value=True)
-    c_pl_l_m15 = st.sidebar.number_input(f"Puck Line {nh_l} -1.5", 1.01, 20.0, cuota_referencia_desde_prob(p_l_m15) if autollenar_nhl else 2.55, 0.05)
-    c_pl_v_p15 = st.sidebar.number_input(f"Puck Line {nh_v} +1.5", 1.01, 20.0, cuota_referencia_desde_prob(p_v_p15) if autollenar_nhl else 1.52, 0.05)
-    c_pl_l_m25 = st.sidebar.number_input(f"Puck Line {nh_l} -2.5", 1.01, 30.0, cuota_referencia_desde_prob(p_l_m25) if autollenar_nhl else 3.80, 0.05)
-    c_pl_v_m25 = st.sidebar.number_input(f"Puck Line {nh_v} -2.5", 1.01, 30.0, cuota_referencia_desde_prob(p_v_m25) if autollenar_nhl else 4.40, 0.05)
 
     logo_l, fb_l = buscar_logo_equipo(nh_l, logos_nhl, "#ff6b00")
     logo_v, fb_v = buscar_logo_equipo(nh_v, logos_nhl, "#38bdf8")
@@ -801,14 +809,10 @@ elif deporte_activo.startswith("🏒"):
             st.dataframe(df_nh_v, use_container_width=True, hide_index=True)
 
     cand_nhl = [
-        (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Racha local {r_l_cnt}/5 y proyección {lam_nh_l:.2f} goles."),
-        (f"Moneyline: {nh_v}", p_ml_v, c_ml_v, f"Racha visita {r_v_cnt}/5 y proyección {lam_nh_v:.2f} goles."),
-        ("Total: Over 6.0 Goles", p_ov_nhl, c_ov_nhl, f"Ritmo combinado {lam_nh_l+lam_nh_v:.2f} + efecto OT."),
-        ("Total: Under 6.0 Goles", p_un_nhl, c_un_nhl, f"Cruce defensivo esperado en {lam_nh_l+lam_nh_v:.2f} goles."),
-        (f"Hándicap Goles: {nh_l} -1.5", p_l_m15, c_pl_l_m15, f"Margen de ≥2 goles estimado en {p_l_m15*100:.1f}%."),
-        (f"Hándicap Goles: {nh_v} +1.5", p_v_p15, c_pl_v_p15, f"Cobertura ante derrota por 1 gol ({p_v_p15*100:.1f}%)."),
-        (f"Hándicap Goles: {nh_l} -2.5", p_l_m25, c_pl_l_m25, f"Escenario de ventaja de ≥3 goles ({p_l_m25*100:.1f}%)."),
-        (f"Hándicap Goles: {nh_v} -2.5", p_v_m25, c_pl_v_m25, f"Escenario de ventaja de ≥3 goles de visita ({p_v_m25*100:.1f}%).")
+        (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Racha local {r_l_cnt}/5 y cruce {lam_nh_l:.2f} goles."),
+        (f"Moneyline: {nh_v}", p_ml_v, c_ml_v, f"Racha visita {r_v_cnt}/5 y cruce {lam_nh_v:.2f} goles."),
+        ("Total: Over 6.0 Goles", p_ov_nhl, c_ov_nhl, f"Ritmo combinado {lam_nh_l+lam_nh_v:.2f} + OT."),
+        ("Total: Under 6.0 Goles", 1.0 - p_ov_nhl, c_un_nhl, f"Cruce defensivo {lam_nh_l+lam_nh_v:.2f} goles.")
     ]
     renderizar_top3_jugadas(cand_nhl, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
     df_nh_m = construir_tabla_mercados_kelly(cand_nhl, "Mercado NHL", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
@@ -828,29 +832,25 @@ elif deporte_activo.startswith("🎾"):
     ja = st.sidebar.selectbox("Tenista A", jugs, index=0)
     jb = st.sidebar.selectbox("Tenista B", jugs, index=1 if len(jugs) > 1 else 0)
     rk_a, rk_b = cat_ten[ja]["rank"], cat_ten[jb]["rank"]
-
     sup_mult = st.sidebar.selectbox("Superficie", ["Hard (1.00x)", "Clay (0.96x)", "Grass (1.04x)"])
     s_fac = 0.96 if "Clay" in sup_mult else (1.04 if "Grass" in sup_mult else 1.00)
-    diff_rk = (np.log10(max(rk_b, 1)) - np.log10(max(rk_a, 1))) * (0.22 * mult_racha_factor + 0.12)
-    p_a = float(np.clip(0.50 + diff_rk * s_fac, 0.12, 0.88))
+    p_a = float(np.clip(0.50 + (np.log10(max(rk_b, 1)) - np.log10(max(rk_a, 1))) * (0.22 * mult_racha_factor + 0.12) * s_fac, 0.12, 0.88))
     p_b = 1.0 - p_a
-
-    c_ta = st.sidebar.number_input(f"Cuota {ja}", 1.01, 20.0, cuota_referencia_desde_prob(p_a), 0.05)
-    c_tb = st.sidebar.number_input(f"Cuota {jb}", 1.01, 20.0, cuota_referencia_desde_prob(p_b), 0.05)
+    c_ta = st.sidebar.number_input(f"Cuota {ja}", 1.01, 20.0, 1.75, 0.05)
+    c_tb = st.sidebar.number_input(f"Cuota {jb}", 1.01, 20.0, 2.10, 0.05)
     linea_j = st.sidebar.number_input("Línea Juegos", 17.5, 42.5, 22.5, 0.5)
     c_ov_j = st.sidebar.number_input("Cuota Over Juegos", 1.01, 15.0, 1.87, 0.05)
     c_un_j = st.sidebar.number_input("Cuota Under Juegos", 1.01, 15.0, 1.90, 0.05)
 
     fb_a, fb_b = generar_avatar_tenista_svg(ja, "#ff6b00"), generar_avatar_tenista_svg(jb, "#38bdf8")
-    foto_a, foto_b = cat_ten[ja]["foto"] or fb_a, cat_ten[jb]["foto"] or fb_b
-    renderizar_hero_card_deporte(ja, jb, foto_a, fb_a, foto_b, fb_b, circuito, f"{p_a*100:.1f}% — {p_b*100:.1f}%", f"Rank #{rk_a} vs #{rk_b} • {sup_mult}", p_a, None, p_b, f"#{rk_a}", f"#{rk_b}", es_foto=True)
+    renderizar_hero_card_deporte(ja, jb, cat_ten[ja]["foto"] or fb_a, fb_a, cat_ten[jb]["foto"] or fb_b, fb_b, circuito, f"{p_a*100:.1f}% — {p_b*100:.1f}%", f"Rank #{rk_a} vs #{rk_b} • {sup_mult}", p_a, None, p_b, f"#{rk_a}", f"#{rk_b}", es_foto=True)
 
     p_ov_j = float(1.0 - norm.cdf(linea_j, loc=22.4, scale=3.6))
     cand_ten = [
-        (f"Moneyline: {ja}", p_a, c_ta, f"Ventaja de ranking (#{rk_a} vs #{rk_b}) ajustada por {sup_mult}."),
-        (f"Moneyline: {jb}", p_b, c_tb, f"Ventaja de ranking (#{rk_b} vs #{rk_a}) ajustada por {sup_mult}."),
-        (f"Juegos: Over {linea_j}", p_ov_j, c_ov_j, "Proyección de partido disputado en superficie actual."),
-        (f"Juegos: Under {linea_j}", 1.0 - p_ov_j, c_un_j, "Escenario de control de saque sin sets largos.")
+        (f"Moneyline: {ja}", p_a, c_ta, f"Ranking #{rk_a} vs #{rk_b} en {sup_mult}."),
+        (f"Moneyline: {jb}", p_b, c_tb, f"Ranking #{rk_b} vs #{rk_a} en {sup_mult}."),
+        (f"Juegos: Over {linea_j}", p_ov_j, c_ov_j, "Proyección de partido disputado."),
+        (f"Juegos: Under {linea_j}", 1.0 - p_ov_j, c_un_j, "Control de saque sin sets largos.")
     ]
     renderizar_top3_jugadas(cand_ten, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
     df_ten = construir_tabla_mercados_kelly(cand_ten, "Mercado Tenis", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
@@ -886,17 +886,14 @@ else:
 
     r_l_u = sum(1 for _, r in df_ul.iterrows() if r["PF"] > r["PC"]) if not df_ul.empty else 2
     r_v_u = sum(1 for _, r in df_uv.iterrows() if r["PF"] > r["PC"]) if not df_uv.empty else 2
-    mult_u_l = 1.0 + ((r_l_u - 2.5) * 0.025 * mult_racha_factor)
-    mult_u_v = 1.0 + ((r_v_u - 2.5) * 0.025 * mult_racha_factor)
-
-    proy_l = ((pf_l + pc_v) / 2.0) * mult_u_l
-    proy_v = ((pf_v + pc_l) / 2.0) * mult_u_v
+    proy_l = ((pf_l + pc_v) / 2.0) * (1.0 + (r_l_u - 2.5) * 0.025 * mult_racha_factor)
+    proy_v = ((pf_v + pc_l) / 2.0) * (1.0 + (r_v_u - 2.5) * 0.025 * mult_racha_factor)
     tot_u = proy_l + proy_v
     p_ml_l = float(1.0 - norm.cdf(0.0, loc=proy_l - proy_v, scale=sigma_d))
     p_ml_v = 1.0 - p_ml_l
 
-    c_ml_l = st.sidebar.number_input("ML Local", 1.01, 25.0, cuota_referencia_desde_prob(p_ml_l), 0.05)
-    c_ml_v = st.sidebar.number_input("ML Visita", 1.01, 25.0, cuota_referencia_desde_prob(p_ml_v), 0.05)
+    c_ml_l = st.sidebar.number_input("ML Local", 1.01, 25.0, 1.85, 0.05)
+    c_ml_v = st.sidebar.number_input("ML Visita", 1.01, 25.0, 1.98, 0.05)
     linea_u = st.sidebar.number_input("Línea Total", 1.5, 280.5, round(tot_u * 2) / 2, 0.5)
     c_ov_u = st.sidebar.number_input("Over Total", 1.01, 15.0, 1.90, 0.05)
     c_un_u = st.sidebar.number_input("Under Total", 1.01, 15.0, 1.90, 0.05)
