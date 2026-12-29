@@ -11,7 +11,7 @@ from datetime import datetime, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 20.9 | Código Único Completo",
+    page_title="Pro Bet Analyzer 21.0 | SoS Rival + Bayes + Bitácora SRI 15%",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -134,13 +134,13 @@ div[data-testid="stMetric"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 20.9 <span style="color:#ff8c00;">| CÓDIGO ÚNICO COMPLETO</span></h1>
-<p>Últimos 5 Reales Ordenados por Fecha • H2H Local/Visita • Bitácora Editable • Escudos • SRI 15% EV</p>
+<h1>🏆 PRO BET ANALYZER 21.0 <span style="color:#ff8c00;">| FUERZA DEL RIVAL (SoS) + BAYES</span></h1>
+<p>Nivel del Rival Ponderado • Anclaje Bayesiano • Últimos 5 Reales • Bitácora Editable • SRI 15% EV</p>
 </div>
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# UTILIDADES DE FECHAS, MATEMÁTICAS Y LOGOS
+# UTILIDADES DE FECHAS, SOS RIVAL, BAYES Y LOGOS
 # ==============================================================================
 def parsear_fechas_seguro(serie_fechas):
     dt = pd.to_datetime(serie_fechas, format="%d/%m/%Y", errors="coerce")
@@ -180,6 +180,26 @@ def estimar_xg_implicito_mercado(p1_limpia, p2_limpia, media_tot_liga=2.70):
     p2_c = float(np.clip(p2_limpia, 0.04, 0.92))
     share_l = 1.0 / (1.0 + np.exp(-np.log(p1_c / p2_c) * 0.45))
     return float(np.clip(media_tot_liga * share_l, 0.35, 3.10)), float(np.clip(media_tot_liga * (1.0 - share_l), 0.35, 3.10))
+
+def ajustar_por_fuerza_rival_futbol(df_liga, df_muestra, condicion="HOME", media_h=1.48, media_a=1.22):
+    """Ajusta goles a favor y en contra de una muestra según la fuerza defensiva/ofensiva real de los rivales."""
+    if df_muestra.empty or df_liga.empty:
+        return None, None
+    def_rival_liga = df_liga.groupby("AwayTeam")["FTHG"].mean().to_dict() if condicion == "HOME" else df_liga.groupby("HomeTeam")["FTAG"].mean().to_dict()
+    ata_rival_liga = df_liga.groupby("AwayTeam")["FTAG"].mean().to_dict() if condicion == "HOME" else df_liga.groupby("HomeTeam")["FTHG"].mean().to_dict()
+
+    gf_adj, gc_adj = [], []
+    for _, r in df_muestra.iterrows():
+        riv = r["AwayTeam"] if condicion == "HOME" else r["HomeTeam"]
+        gf_p = float(r["FTHG"] if condicion == "HOME" else r["FTAG"])
+        gc_p = float(r["FTAG"] if condicion == "HOME" else r["FTHG"])
+        ref_def = max(float(def_rival_liga.get(riv, media_h)), 0.5)
+        ref_ata = max(float(ata_rival_liga.get(riv, media_a)), 0.5)
+        mult_def = float(np.clip(media_h / ref_def, 0.80, 1.25))
+        mult_ata = float(np.clip(media_a / ref_ata, 0.80, 1.25))
+        gf_adj.append(gf_p * mult_def)
+        gc_adj.append(gc_p * mult_ata)
+    return float(np.mean(gf_adj)), float(np.mean(gc_adj))
 
 def calcular_kelly_stake(prob_real, cuota_efectiva, banca_actual, fraccion_kelly, min_prob_pct, min_edge_pct):
     edge = (prob_real * cuota_efectiva) - 1.0
@@ -490,7 +510,7 @@ def obtener_rankings_tenis_espn(circuito):
     return cat
 
 # ==============================================================================
-# SIDEBAR: BANCA, SRI 15%, PESO FORMA Y 6 DEPORTES
+# SIDEBAR: BANCA, SRI 15%, SOS/BAYES Y 6 DEPORTES
 # ==============================================================================
 st.sidebar.markdown("### 💰 Gestión de Banca (SRI 15% + Kelly)")
 banca_usuario = st.sidebar.number_input("Banca Actual ($ USD)", 1.0, 1000000.0, 26.76, 1.0)
@@ -500,6 +520,7 @@ kelly_opcion = col_k1.selectbox("Fracción Kelly", ["25% (Prudente)", "50% (Medi
 fraccion_kelly_val = 0.25 if "25%" in kelly_opcion else (0.50 if "50%" in kelly_opcion else 0.15)
 min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 62.0, 1.0)
 min_edge_filtro = st.sidebar.slider("Edge Neto Mínimo (%)", 5.0, 25.0, 8.0, 1.0)
+usar_sos_bayes = st.sidebar.checkbox("⚖️ Nivel del Rival (SoS) + Bayes", value=True)
 peso_forma_pct = st.sidebar.slider("📈 Peso Forma Condición Casa/Visita (%)", 0, 20, 0, 1)
 
 st.sidebar.markdown("---")
@@ -637,11 +658,23 @@ if deporte_activo.startswith("⚽"):
     p_limp, _ = calcular_probabilidades_limpias_devig([cuota_1, cuota_x, cuota_2])
     xg_mkt_l, xg_mkt_v = estimar_xg_implicito_mercado(p_limp[0], p_limp[2], media_h + media_a)
 
-    mult_l = 1.0 + (peso_forma_pct / 100.0) * (((gf_l_r or media_h) - (gc_l_r or media_a)) * 0.12)
-    mult_v = 1.0 + (peso_forma_pct / 100.0) * (((gf_v_r or media_a) - (gc_v_r or media_h)) * 0.12)
+    if usar_sos_bayes:
+        gf_l_sos, gc_l_sos = ajustar_por_fuerza_rival_futbol(df_csv, p_l, "HOME", media_h, media_a)
+        gf_v_sos, gc_v_sos = ajustar_por_fuerza_rival_futbol(df_csv, p_v, "AWAY", media_a, media_h)
+        gf_l_ef = gf_l_sos if gf_l_sos is not None else (gf_l_r or media_h)
+        gc_l_ef = gc_l_sos if gc_l_sos is not None else (gc_l_r or media_a)
+        gf_v_ef = gf_v_sos if gf_v_sos is not None else (gf_v_r or media_a)
+        gc_v_ef = gc_v_sos if gc_v_sos is not None else (gc_v_r or media_h)
+    else:
+        gf_l_ef, gc_l_ef = gf_l_r or media_h, gc_l_r or media_a
+        gf_v_ef, gc_v_ef = gf_v_r or media_a, gc_v_r or media_h
 
-    lam_loc = float(np.clip((0.65 * (0.55 * (gf_l_r or media_h) + 0.45 * (gc_v_r or media_h)) + 0.35 * xg_mkt_l) * mult_l, 0.35, 3.30))
-    lam_vis = float(np.clip((0.65 * (0.55 * (gf_v_r or media_a) + 0.45 * (gc_l_r or media_a)) + 0.35 * xg_mkt_v) * mult_v, 0.30, 3.20))
+    mult_l = 1.0 + (peso_forma_pct / 100.0) * ((gf_l_ef - gc_l_ef) * 0.12)
+    mult_v = 1.0 + (peso_forma_pct / 100.0) * ((gf_v_ef - gc_v_ef) * 0.12)
+
+    peso_b = 0.65 if usar_sos_bayes else 1.0
+    lam_loc = float(np.clip((peso_b * (0.55 * gf_l_ef + 0.45 * gc_v_ef) + (1.0 - peso_b) * xg_mkt_l) * mult_l, 0.35, 3.30))
+    lam_vis = float(np.clip((peso_b * (0.55 * gf_v_ef + 0.45 * gc_l_ef) + (1.0 - peso_b) * xg_mkt_v) * mult_v, 0.30, 3.20))
 
     mat = aplicar_dixon_coles(np.array([[poisson.pmf(i, lam_loc) * poisson.pmf(j, lam_vis) for j in range(9)] for i in range(9)]), lam_loc, lam_vis)
     prob_1, prob_x, prob_2 = float(np.sum(np.tril(mat, -1))), float(np.sum(np.diag(mat))), float(np.sum(np.triu(mat, 1)))
@@ -662,7 +695,7 @@ if deporte_activo.startswith("⚽"):
     r4.metric("🥅 Tiros Arco (L | V)", f"{fmt(sot_l_r)} | {fmt(sot_v_r)}")
     r5.metric("🟨 Amarillas (L | V)", f"{fmt(tar_l_r)} | {fmt(tar_v_r)}")
 
-    renderizar_hero_card(eq_l, eq_v, logo_l, fb_l, logo_v, fb_v, liga_sel, f"{lam_loc:.2f} — {lam_vis:.2f}", f"H2H misma localía/visita: {len(h2h_df)} PJ | Peso Forma: {peso_forma_pct}%")
+    renderizar_hero_card(eq_l, eq_v, logo_l, fb_l, logo_v, fb_v, liga_sel, f"{lam_loc:.2f} — {lam_vis:.2f}", f"SoS/Bayes: {'ON' if usar_sos_bayes else 'OFF'} | H2H: {len(h2h_df)} PJ | Forma: {peso_forma_pct}%")
 
     cor_tot_r = (cor_l_r or 0.0) + (cor_v_r or 0.0)
     cor_1t_r = cor_tot_r * 0.48
@@ -679,8 +712,8 @@ if deporte_activo.startswith("⚽"):
     p_ov_tarj = float(1.0 - sum(poisson.pmf(k, max(tarj_tot_r, 0.5)) for k in range(int(linea_tarj) + 1))) if tarj_tot_r > 0 else 0.0
 
     candidatos = [
-        (f"1X2: Gana {eq_l}", prob_1, cuota_1, f"Goles reales {fmt(gf_l_r)}/{fmt(gc_l_r)} en casa."),
-        (f"1X2: Gana {eq_v}", prob_2, cuota_2, f"Goles reales {fmt(gf_v_r)}/{fmt(gc_v_r)} de visita."),
+        (f"1X2: Gana {eq_l}", prob_1, cuota_1, f"SoS/Bayes {lam_loc:.2f} vs {lam_vis:.2f}."),
+        (f"1X2: Gana {eq_v}", prob_2, cuota_2, f"SoS/Bayes {lam_vis:.2f} vs {lam_loc:.2f}."),
         ("Goles: Over 2.5", prob_o25, cuota_o25, f"Proyección {lam_loc+lam_vis:.2f} goles."),
         ("Goles: Under 2.5", prob_u25, cuota_u25, f"Control defensivo ({lam_loc+lam_vis:.2f})."),
         ("BTTS: SÍ", prob_btts_si, cuota_btts_si, "Cruce anotador/recibido."),
@@ -737,8 +770,11 @@ elif deporte_activo.startswith("🏒"):
     st_l = stats_nhl.get(nh_l, {"home_gf_pg": 3.1, "home_ga_pg": 2.9})
     st_v = stats_nhl.get(nh_v, {"road_gf_pg": 2.9, "road_ga_pg": 3.1})
 
-    lam_nh_l = float(np.clip(((st_l["home_gf_pg"] + st_v["road_ga_pg"]) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.2), 1.2, 5.2))
-    lam_nh_v = float(np.clip(((st_v["road_gf_pg"] + st_l["home_ga_pg"]) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.2), 1.2, 5.2))
+    p_limp_nh, _ = calcular_probabilidades_limpias_devig([c_ml_l, c_ml_v])
+    xg_mkt_l, xg_mkt_v = estimar_xg_implicito_mercado(p_limp_nh[0], p_limp_nh[1], 6.05)
+    peso_b = 0.65 if usar_sos_bayes else 1.0
+    lam_nh_l = float(np.clip((peso_b * ((st_l["home_gf_pg"] + st_v["road_ga_pg"]) / 2.0) + (1.0 - peso_b) * xg_mkt_l) * (1.0 + (peso_forma_pct / 100.0) * 0.2), 1.2, 5.2))
+    lam_nh_v = float(np.clip((peso_b * ((st_v["road_gf_pg"] + st_l["home_ga_pg"]) / 2.0) + (1.0 - peso_b) * xg_mkt_v) * (1.0 + (peso_forma_pct / 100.0) * 0.2), 1.2, 5.2))
     mat_nh = np.array([[poisson.pmf(i, lam_nh_l) * poisson.pmf(j, lam_nh_v) for j in range(12)] for i in range(12)])
     p_reg_l, p_emp = float(np.sum(np.tril(mat_nh, -1))), float(np.sum(np.diag(mat_nh)))
     p_ml_l = float(np.clip(p_reg_l + p_emp * (lam_nh_l / max(lam_nh_l + lam_nh_v, 0.1)), 0.05, 0.95))
@@ -751,7 +787,7 @@ elif deporte_activo.startswith("🏒"):
     n1, n2 = st.columns(2)
     n1.metric("🏒 Goles Casa/Rec (Local)", f"{st_l['home_gf_pg']:.2f} / {st_l['home_ga_pg']:.2f}")
     n2.metric("🏒 Goles Gira/Rec (Visita)", f"{st_v['road_gf_pg']:.2f} / {st_v['road_ga_pg']:.2f}")
-    renderizar_hero_card(nh_l, nh_v, logo_l, fb_l, logo_v, fb_v, "🏒 NHL", f"{lam_nh_l:.2f} — {lam_nh_v:.2f}", f"Peso Forma: {peso_forma_pct}%")
+    renderizar_hero_card(nh_l, nh_v, logo_l, fb_l, logo_v, fb_v, "🏒 NHL", f"{lam_nh_l:.2f} — {lam_nh_v:.2f}", f"Bayes: {'ON' if usar_sos_bayes else 'OFF'} | Forma: {peso_forma_pct}%")
 
     col_n1, col_n2 = st.columns(2)
     with col_n1:
@@ -764,8 +800,8 @@ elif deporte_activo.startswith("🏒"):
             st.dataframe(df_nh_v[["Fecha_Fmt", "Rival", "Goles a Favor", "Goles en Contra", "Resultado"]].rename(columns={"Fecha_Fmt": "Fecha"}), use_container_width=True, hide_index=True)
 
     cand_nhl = [
-        (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Cruce real {lam_nh_l:.2f}."),
-        (f"Moneyline: {nh_v}", p_ml_v, c_ml_v, f"Cruce real {lam_nh_v:.2f}."),
+        (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Cruce Bayes {lam_nh_l:.2f}."),
+        (f"Moneyline: {nh_v}", p_ml_v, c_ml_v, f"Cruce Bayes {lam_nh_v:.2f}."),
         ("Total: Over 6.0 Goles", p_ov_nhl, c_ov_nhl, f"Ritmo {lam_nh_l+lam_nh_v:.2f} + OT."),
         ("Total: Under 6.0 Goles", 1.0 - p_ov_nhl, c_un_nhl, f"Cruce defensivo {lam_nh_l+lam_nh_v:.2f}.")
     ]
@@ -787,7 +823,7 @@ elif deporte_activo.startswith("🎾"):
     ja = st.sidebar.selectbox("Tenista A", jugs, index=0)
     jb = st.sidebar.selectbox("Tenista B", jugs, index=1 if len(jugs) > 1 else 0)
     rk_a, rk_b = cat_ten[ja]["rank"], cat_ten[jb]["rank"]
-    p_a = float(np.clip(0.50 + (np.log10(max(rk_b, 1)) - np.log10(max(rk_a, 1))) * 0.16, 0.12, 0.88))
+    p_a = float(np.clip(0.50 + (np.log10(max(rk_b, 1)) - np.log10(max(rk_a, 1))) * (0.16 if usar_sos_bayes else 0.12), 0.12, 0.88))
     p_b = 1.0 - p_a
     c_ta = st.sidebar.number_input(f"Cuota {ja}", 1.01, 20.0, 1.75, 0.05)
     c_tb = st.sidebar.number_input(f"Cuota {jb}", 1.01, 20.0, 2.10, 0.05)
@@ -832,10 +868,16 @@ else:
     df_ul = extraer_ultimos_espn_condicion(sp_k, lg_k, mapa_ids[u_l], u_l, 5, "HOME")
     df_uv = extraer_ultimos_espn_condicion(sp_k, lg_k, mapa_ids[u_v], u_v, 5, "AWAY")
 
-    pf_l = float(df_ul["Puntos/Carreras a Favor"].mean()) if not df_ul.empty else def_pts
-    pc_l = float(df_ul["Puntos/Carreras en Contra"].mean()) if not df_ul.empty else def_pts
-    pf_v = float(df_uv["Puntos/Carreras a Favor"].mean()) if not df_uv.empty else def_pts
-    pc_v = float(df_uv["Puntos/Carreras en Contra"].mean()) if not df_uv.empty else def_pts
+    pf_l_r = float(df_ul["Puntos/Carreras a Favor"].mean()) if not df_ul.empty else def_pts
+    pc_l_r = float(df_ul["Puntos/Carreras en Contra"].mean()) if not df_ul.empty else def_pts
+    pf_v_r = float(df_uv["Puntos/Carreras a Favor"].mean()) if not df_uv.empty else def_pts
+    pc_v_r = float(df_uv["Puntos/Carreras en Contra"].mean()) if not df_uv.empty else def_pts
+
+    peso_b = 0.70 if usar_sos_bayes else 1.0
+    pf_l = peso_b * pf_l_r + (1.0 - peso_b) * def_pts
+    pc_l = peso_b * pc_l_r + (1.0 - peso_b) * def_pts
+    pf_v = peso_b * pf_v_r + (1.0 - peso_b) * def_pts
+    pc_v = peso_b * pc_v_r + (1.0 - peso_b) * def_pts
 
     proy_l = ((pf_l + pc_v) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.1)
     proy_v = ((pf_v + pc_l) / 2.0) * (1.0 + (peso_forma_pct / 100.0) * 0.1)
@@ -853,9 +895,9 @@ else:
     logo_v, fb_v = buscar_logo_equipo(u_v, mapa_logos, "#38bdf8")
 
     um1, um2 = st.columns(2)
-    um1.metric("📊 Promedio A/R Local", f"{pf_l:.1f} / {pc_l:.1f}")
-    um2.metric("📊 Promedio A/R Visita", f"{pf_v:.1f} / {pc_v:.1f}")
-    renderizar_hero_card(u_l, u_v, logo_l, fb_l, logo_v, fb_v, dep_lbl, f"{proy_l:.1f} — {proy_v:.1f}", f"Total real proyectado: {tot_u:.1f}")
+    um1.metric("📊 Promedio A/R Local", f"{pf_l_r:.1f} / {pc_l_r:.1f}")
+    um2.metric("📊 Promedio A/R Visita", f"{pf_v_r:.1f} / {pc_v_r:.1f}")
+    renderizar_hero_card(u_l, u_v, logo_l, fb_l, logo_v, fb_v, dep_lbl, f"{proy_l:.1f} — {proy_v:.1f}", f"Bayes: {'ON' if usar_sos_bayes else 'OFF'} | Total: {tot_u:.1f}")
 
     col_u1, col_u2 = st.columns(2)
     with col_u1:
@@ -869,8 +911,8 @@ else:
 
     p_ov_u = float(1.0 - norm.cdf(linea_u, loc=tot_u, scale=sigma_d * 1.12))
     cand_u = [
-        (f"Moneyline: {u_l}", p_ml_l, c_ml_l, f"Promedio real {pf_l:.1f} vs {pc_v:.1f}."),
-        (f"Moneyline: {u_v}", p_ml_v, c_ml_v, f"Promedio real {pf_v:.1f} vs {pc_l:.1f}."),
+        (f"Moneyline: {u_l}", p_ml_l, c_ml_l, f"Promedio Bayes {pf_l:.1f} vs {pc_v:.1f}."),
+        (f"Moneyline: {u_v}", p_ml_v, c_ml_v, f"Promedio Bayes {pf_v:.1f} vs {pc_l:.1f}."),
         (f"Total: Over {linea_u}", p_ov_u, c_ov_u, f"Total {tot_u:.1f}."),
         (f"Total: Under {linea_u}", 1.0 - p_ov_u, c_un_u, f"Total {tot_u:.1f}.")
     ]
