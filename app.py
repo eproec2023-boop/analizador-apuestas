@@ -11,7 +11,7 @@ from datetime import datetime, date
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
-    page_title="Pro Bet Analyzer 20.7 | Bitácora Editable, Escudos Reales & Promedios 100% Reales",
+    page_title="Pro Bet Analyzer 20.9 | Código Único Completo",
     page_icon="🏆",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -134,14 +134,37 @@ div[data-testid="stMetric"] {
 }
 </style>
 <div class="main-banner">
-<h1>🏆 PRO BET ANALYZER 20.7 <span style="color:#ff8c00;">| BITÁCORA EDITABLE + ESCUDOS + 100% REAL</span></h1>
-<p>Sin Estimaciones Ocultas • Promedios Reales Arriba • Etiquetas en Español • H2H Local/Visita • SRI 15%</p>
+<h1>🏆 PRO BET ANALYZER 20.9 <span style="color:#ff8c00;">| CÓDIGO ÚNICO COMPLETO</span></h1>
+<p>Últimos 5 Reales Ordenados por Fecha • H2H Local/Visita • Bitácora Editable • Escudos • SRI 15% EV</p>
 </div>
 """, unsafe_allow_html=True)
 
 # ==============================================================================
-# UTILIDADES MATEMÁTICAS Y LOGOS
+# UTILIDADES DE FECHAS, MATEMÁTICAS Y LOGOS
 # ==============================================================================
+def parsear_fechas_seguro(serie_fechas):
+    dt = pd.to_datetime(serie_fechas, format="%d/%m/%Y", errors="coerce")
+    mask_na = dt.isna()
+    if mask_na.any():
+        try:
+            dt_alt = pd.to_datetime(serie_fechas[mask_na], format="mixed", dayfirst=True, errors="coerce")
+            dt.loc[mask_na] = dt_alt
+        except Exception:
+            dt.loc[mask_na] = pd.to_datetime(serie_fechas[mask_na], errors="coerce")
+    return dt
+
+def ordenar_y_ultimos_n(df_partidos, col_fecha="Date", n=5, descendente=True):
+    if df_partidos.empty or col_fecha not in df_partidos.columns:
+        return df_partidos.tail(n).copy()
+    df_tmp = df_partidos.copy()
+    df_tmp["_dt_orden"] = parsear_fechas_seguro(df_tmp[col_fecha])
+    df_tmp = df_tmp.sort_values("_dt_orden", ascending=True, na_position="first")
+    ult = df_tmp.tail(n).copy()
+    ult["Fecha_Fmt"] = ult["_dt_orden"].dt.strftime("%d/%m/%Y").fillna(ult[col_fecha].astype(str))
+    if descendente:
+        ult = ult.sort_values("_dt_orden", ascending=False, na_position="last")
+    return ult.drop(columns=["_dt_orden"]).reset_index(drop=True)
+
 def calcular_cuota_neta_sri(cuota_bruta, aplicar_sri=True):
     c_b = max(float(cuota_bruta), 1.01)
     return round(c_b, 3) if not aplicar_sri else round(1.0 + 0.85 * (c_b - 1.0), 3)
@@ -412,7 +435,7 @@ def extraer_ultimos_nhl_condicion(abbrev, condicion="HOME", n=5):
     try:
         r = requests.get(f"https://api-web.nhle.com/v1/club-schedule-season/{abbrev}/now", headers=HEADERS_HTTP, timeout=8).json()
         juegos = [g for g in r.get("games", []) if g.get("gameState") in ["OFF", "FINAL"]]
-        filtrados = [g for g in juegos if (g.get("homeTeam", {}).get("abbrev") == abbrev) == (condicion == "HOME")][-n:]
+        filtrados = [g for g in juegos if (g.get("homeTeam", {}).get("abbrev") == abbrev) == (condicion == "HOME")]
         for g in filtrados:
             h_tm, a_tm = g.get("homeTeam", {}), g.get("awayTeam", {})
             es_l = (h_tm.get("abbrev") == abbrev)
@@ -421,7 +444,7 @@ def extraer_ultimos_nhl_condicion(abbrev, condicion="HOME", n=5):
             filas.append({"Fecha": g.get("gameDate", "")[:10], "Rival": a_tm.get("abbrev") if es_l else h_tm.get("abbrev"), "Goles a Favor": gf, "Goles en Contra": gc, "Resultado": "✅ Victoria" if gf > gc else "❌ Derrota"})
     except Exception:
         pass
-    return pd.DataFrame(filas)
+    return ordenar_y_ultimos_n(pd.DataFrame(filas), "Fecha", n=n, descendente=True)
 
 @st.cache_data(ttl=900)
 def extraer_ultimos_espn_condicion(sport, league, team_id, nombre_equipo, n=5, condicion="HOME"):
@@ -448,8 +471,7 @@ def extraer_ultimos_espn_condicion(sport, league, team_id, nombre_equipo, n=5, c
                         filas.append({"Fecha": ev.get("date", "")[:10], "Rival": riv.get("team", {}).get("displayName", "Rival"), "Puntos/Carreras a Favor": int(py), "Puntos/Carreras en Contra": int(pr), "Resultado": "✅ Victoria" if py > pr else ("🤝 Empate" if py == pr else "❌ Derrota")})
     except Exception:
         pass
-    df = pd.DataFrame(filas)
-    return df.sort_values("Fecha").tail(n) if not df.empty else df
+    return ordenar_y_ultimos_n(pd.DataFrame(filas), "Fecha", n=n, descendente=True)
 
 @st.cache_data(ttl=1800)
 def obtener_rankings_tenis_espn(circuito):
@@ -478,7 +500,7 @@ kelly_opcion = col_k1.selectbox("Fracción Kelly", ["25% (Prudente)", "50% (Medi
 fraccion_kelly_val = 0.25 if "25%" in kelly_opcion else (0.50 if "50%" in kelly_opcion else 0.15)
 min_prob_filtro = col_k2.number_input("Min Prob (%)", 50.0, 90.0, 62.0, 1.0)
 min_edge_filtro = st.sidebar.slider("Edge Neto Mínimo (%)", 5.0, 25.0, 8.0, 1.0)
-peso_forma_pct = st.sidebar.slider("📈 Peso Forma Condición Casa/Visita (%)", 0, 20, 0, 1, help="0% = 100% datos reales sin ajuste extra; hasta 20% para ponderar forma en casa/visita.")
+peso_forma_pct = st.sidebar.slider("📈 Peso Forma Condición Casa/Visita (%)", 0, 20, 0, 1)
 
 st.sidebar.markdown("---")
 deporte_activo = st.sidebar.selectbox(
@@ -490,26 +512,20 @@ if "toast_bitacora" in st.session_state and st.session_state["toast_bitacora"]:
     st.success(st.session_state.pop("toast_bitacora"))
 
 # ==============================================================================
-# BITÁCORA EDITABLE Y LIQUIDABLE (CAMBIA ESTADO TRAS EL PARTIDO)
+# BITÁCORA EDITABLE Y LIQUIDABLE
 # ==============================================================================
 df_bit_actual = st.session_state["bitacora_apuestas"].copy()
 with st.expander(f"📒 BITÁCORA EDITABLE ({len(df_bit_actual)} tickets | {st.session_state.get('modo_persistencia', '💾 Persistente')})", expanded=(len(df_bit_actual) > 0)):
     if not df_bit_actual.empty:
-        st.caption("✏️ Modifica **Estado** o **Monto Cash Out ($)** directamente en la tabla y pulsa **Guardar Cambios en Bitácora**.")
+        st.caption("✏️ Modifica **Estado** o **Monto Cash Out ($)** directamente y pulsa **Guardar Cambios en Bitácora**.")
         df_bit_edit = st.data_editor(
             df_bit_actual,
             column_config={
-                "Estado": st.column_config.SelectboxColumn(
-                    "Estado",
-                    options=["⏳ Pendiente", "✅ Ganada", "❌ Perdida", "💰 Cash Out"],
-                    required=True
-                ),
+                "Estado": st.column_config.SelectboxColumn("Estado", options=["⏳ Pendiente", "✅ Ganada", "❌ Perdida", "💰 Cash Out"], required=True),
                 "Monto Cash Out ($)": st.column_config.NumberColumn("Monto Cash Out ($)", min_value=0.0, step=0.50)
             },
             disabled=[c for c in COLS_BITACORA if c not in ["Estado", "Monto Cash Out ($)", "Cuota Cierre"]],
-            use_container_width=True,
-            hide_index=True,
-            key="editor_bitacora_principal"
+            use_container_width=True, hide_index=True, key="editor_bitacora_principal"
         )
         if st.button("💾 Guardar Cambios en Bitácora", type="primary", key="btn_save_bit_edit"):
             for idx, row in df_bit_edit.iterrows():
@@ -600,11 +616,10 @@ if deporte_activo.startswith("⚽"):
         linea_tarj = st.number_input("Línea Tarjetas", 1.5, 9.5, 4.5, 1.0)
         cuota_tarj = st.number_input("Cuota Over Tarjetas", 1.01, 15.0, 1.85, 0.05)
 
-    p_l = df_csv[df_csv["HomeTeam"] == eq_l].sort_values("Date").tail(5).copy()
-    p_v = df_csv[df_csv["AwayTeam"] == eq_v].sort_values("Date").tail(5).copy()
-    h2h_df = df_csv[(df_csv["HomeTeam"] == eq_l) & (df_csv["AwayTeam"] == eq_v)].sort_values("Date").tail(5).copy()
+    p_l = ordenar_y_ultimos_n(df_csv[df_csv["HomeTeam"] == eq_l], "Date", n=5, descendente=True)
+    p_v = ordenar_y_ultimos_n(df_csv[df_csv["AwayTeam"] == eq_v], "Date", n=5, descendente=True)
+    h2h_df = ordenar_y_ultimos_n(df_csv[(df_csv["HomeTeam"] == eq_l) & (df_csv["AwayTeam"] == eq_v)], "Date", n=5, descendente=True)
 
-    # Promedios reales (0 estimación: si falta columna, queda None)
     def prom_col(df_s, col):
         if df_s.empty or col not in df_s.columns or df_s[col].dropna().empty:
             return None
@@ -618,8 +633,7 @@ if deporte_activo.startswith("⚽"):
     cor_l_c, cor_v_c = prom_col(p_l, "AC"), prom_col(p_v, "HC")
     tar_l_r, tar_v_r = prom_col(p_l, "HY"), prom_col(p_v, "AY")
 
-    media_h = max(float(df_csv["FTHG"].mean()), 0.8)
-    media_a = max(float(df_csv["FTAG"].mean()), 0.8)
+    media_h, media_a = max(float(df_csv["FTHG"].mean()), 0.8), max(float(df_csv["FTAG"].mean()), 0.8)
     p_limp, _ = calcular_probabilidades_limpias_devig([cuota_1, cuota_x, cuota_2])
     xg_mkt_l, xg_mkt_v = estimar_xg_implicito_mercado(p_limp[0], p_limp[2], media_h + media_a)
 
@@ -640,7 +654,6 @@ if deporte_activo.startswith("⚽"):
     logo_l, fb_l = buscar_logo_equipo(eq_l, logos_fut, "#ff6b00")
     logo_v, fb_v = buscar_logo_equipo(eq_v, logos_fut, "#38bdf8")
 
-    # Resumen superior de promedios reales (0 estimación)
     fmt = lambda v: f"{v:.2f}" if v is not None else "N/D"
     r1, r2, r3, r4, r5 = st.columns(5)
     r1.metric("⚽ Goles A/R (L | V)", f"{fmt(gf_l_r)}/{fmt(gc_l_r)} | {fmt(gf_v_r)}/{fmt(gc_v_r)}")
@@ -683,20 +696,20 @@ if deporte_activo.startswith("⚽"):
     renderizar_top3_condicionado(candidatos, banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
 
     col_t1, col_t2 = st.columns(2)
-    ren_cols = {"Date": "Fecha", "HomeTeam": "Local", "AwayTeam": "Visita", "FTHG": "Goles Local", "FTAG": "Goles Visita", "HS": "Tiros Local", "AS": "Tiros Visita", "HST": "Arco Local", "AST": "Arco Visita", "HC": "Córners Local", "AC": "Córners Visita", "HY": "Amarillas Local", "AY": "Amarillas Visita", "HR": "Rojas Local", "AR": "Rojas Visita"}
+    ren_cols = {"Fecha_Fmt": "Fecha", "HomeTeam": "Local", "AwayTeam": "Visita", "FTHG": "Goles Local", "FTAG": "Goles Visita", "HS": "Tiros Local", "AS": "Tiros Visita", "HST": "Arco Local", "AST": "Arco Visita", "HC": "Córners Local", "AC": "Córners Visita", "HY": "Amarillas Local", "AY": "Amarillas Visita"}
     with col_t1:
-        st.markdown(f"**🏠 Últimos 5 de {eq_l} como Local**")
+        st.markdown(f"**🏠 Últimos 5 de {eq_l} como Local (Orden Cronológico)**")
         if not p_l.empty:
-            cols_l = [c for c in ["Date", "AwayTeam", "FTHG", "FTAG", "HC", "AC", "HS", "HST", "HY"] if c in p_l.columns]
+            cols_l = [c for c in ["Fecha_Fmt", "AwayTeam", "FTHG", "FTAG", "HC", "AC", "HS", "HST", "HY"] if c in p_l.columns]
             st.dataframe(p_l[cols_l].rename(columns=ren_cols), use_container_width=True, hide_index=True)
     with col_t2:
-        st.markdown(f"**✈️ Últimos 5 de {eq_v} como Visita**")
+        st.markdown(f"**✈️ Últimos 5 de {eq_v} como Visita (Orden Cronológico)**")
         if not p_v.empty:
-            cols_v = [c for c in ["Date", "HomeTeam", "FTAG", "FTHG", "AC", "HC", "AS", "AST", "AY"] if c in p_v.columns]
+            cols_v = [c for c in ["Fecha_Fmt", "HomeTeam", "FTAG", "FTHG", "AC", "HC", "AS", "AST", "AY"] if c in p_v.columns]
             st.dataframe(p_v[cols_v].rename(columns=ren_cols), use_container_width=True, hide_index=True)
     if not h2h_df.empty:
         st.markdown(f"**⚔️ H2H Directo ({eq_l} Local vs. {eq_v} Visita)**")
-        cols_h = [c for c in ["Date", "FTHG", "FTAG", "HC", "AC", "HY", "AY"] if c in h2h_df.columns]
+        cols_h = [c for c in ["Fecha_Fmt", "FTHG", "FTAG", "HC", "AC", "HY", "AY"] if c in h2h_df.columns]
         st.dataframe(h2h_df[cols_h].rename(columns=ren_cols), use_container_width=True, hide_index=True)
 
     df_merc = construir_tabla_mercados(candidatos, "Mercado", banca_usuario, fraccion_kelly_val, min_prob_filtro, min_edge_filtro, aplicar_impuesto_sri)
@@ -739,6 +752,16 @@ elif deporte_activo.startswith("🏒"):
     n1.metric("🏒 Goles Casa/Rec (Local)", f"{st_l['home_gf_pg']:.2f} / {st_l['home_ga_pg']:.2f}")
     n2.metric("🏒 Goles Gira/Rec (Visita)", f"{st_v['road_gf_pg']:.2f} / {st_v['road_ga_pg']:.2f}")
     renderizar_hero_card(nh_l, nh_v, logo_l, fb_l, logo_v, fb_v, "🏒 NHL", f"{lam_nh_l:.2f} — {lam_nh_v:.2f}", f"Peso Forma: {peso_forma_pct}%")
+
+    col_n1, col_n2 = st.columns(2)
+    with col_n1:
+        st.markdown(f"**🏠 Últimos 5 de {nh_l} como Local**")
+        if not df_nh_l.empty:
+            st.dataframe(df_nh_l[["Fecha_Fmt", "Rival", "Goles a Favor", "Goles en Contra", "Resultado"]].rename(columns={"Fecha_Fmt": "Fecha"}), use_container_width=True, hide_index=True)
+    with col_n2:
+        st.markdown(f"**✈️ Últimos 5 de {nh_v} como Visita**")
+        if not df_nh_v.empty:
+            st.dataframe(df_nh_v[["Fecha_Fmt", "Rival", "Goles a Favor", "Goles en Contra", "Resultado"]].rename(columns={"Fecha_Fmt": "Fecha"}), use_container_width=True, hide_index=True)
 
     cand_nhl = [
         (f"Moneyline: {nh_l}", p_ml_l, c_ml_l, f"Cruce real {lam_nh_l:.2f}."),
@@ -833,6 +856,16 @@ else:
     um1.metric("📊 Promedio A/R Local", f"{pf_l:.1f} / {pc_l:.1f}")
     um2.metric("📊 Promedio A/R Visita", f"{pf_v:.1f} / {pc_v:.1f}")
     renderizar_hero_card(u_l, u_v, logo_l, fb_l, logo_v, fb_v, dep_lbl, f"{proy_l:.1f} — {proy_v:.1f}", f"Total real proyectado: {tot_u:.1f}")
+
+    col_u1, col_u2 = st.columns(2)
+    with col_u1:
+        st.markdown(f"**🏠 Últimos 5 de {u_l} como Local**")
+        if not df_ul.empty:
+            st.dataframe(df_ul[["Fecha_Fmt", "Rival", "Puntos/Carreras a Favor", "Puntos/Carreras en Contra", "Resultado"]].rename(columns={"Fecha_Fmt": "Fecha"}), use_container_width=True, hide_index=True)
+    with col_u2:
+        st.markdown(f"**✈️ Últimos 5 de {u_v} como Visita**")
+        if not df_uv.empty:
+            st.dataframe(df_uv[["Fecha_Fmt", "Rival", "Puntos/Carreras a Favor", "Puntos/Carreras en Contra", "Resultado"]].rename(columns={"Fecha_Fmt": "Fecha"}), use_container_width=True, hide_index=True)
 
     p_ov_u = float(1.0 - norm.cdf(linea_u, loc=tot_u, scale=sigma_d * 1.12))
     cand_u = [
